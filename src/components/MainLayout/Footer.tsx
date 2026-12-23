@@ -53,6 +53,32 @@ export const Footer = () => {
                     </li>
                   </ul>
                 </div>
+                <div className="mt-10 md:mt-0">
+                  <h3 className="text-sm/6 font-semibold text-linen">
+                    Data &amp; API
+                  </h3>
+                  <ul role="list" className="mt-6 space-y-4">
+                    <li>
+                      <FooterLink href="/en/compare">
+                        Compare Budgets
+                      </FooterLink>
+                    </li>
+                    <li>
+                      <FooterLink href="/en/leads">Spending Leads</FooterLink>
+                    </li>
+                    <li>
+                      <FooterLink href="/api/v1/openapi.json">
+                        OpenAPI Spec (JSON)
+                      </FooterLink>
+                    </li>
+                    <li>
+                      <FooterLink href="/api/mcp">MCP Endpoint</FooterLink>
+                    </li>
+                    <li>
+                      <FooterLink href="/llms.txt">llms.txt</FooterLink>
+                    </li>
+                  </ul>
+                </div>
               </div>
             </div>
             <div className="mt-10 xl:mt-0 flex flex-col gap-2">

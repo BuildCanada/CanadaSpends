@@ -14,7 +14,11 @@
     "lint:fix": "next lint --fix",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,css,md}\"",
     "prepare": "node -e \"if (!process.env.CI) { require('child_process').execSync('npx simple-git-hooks', {stdio: 'inherit'}) }\"",
-    "extract": "lingui extract --clean"
+    "extract": "lingui extract --clean",
+    "audit:budgets": "tsx scripts/ingest/audit.ts",
+    "ingest:budget": "tsx scripts/ingest/build-jurisdiction.ts",
+    "leads": "tsx scripts/anomalies/report.ts",
+    "mcp": "tsx scripts/mcp-server.ts"
   },
   "dependencies": {
     "@beehiiv/sdk": "^0.1.6",
