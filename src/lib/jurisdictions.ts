@@ -24,7 +24,11 @@ type StaticData = {
       string,
       Record<
         string,
-        { years: string[]; departmentsByYear: Record<string, string[]> }
+        {
+          name?: string;
+          years: string[];
+          departmentsByYear: Record<string, string[]>;
+        }
       >
     >;
     articles: {
@@ -35,9 +39,16 @@ type StaticData = {
 };
 
 /**
- * Cached static data to avoid repeated file reads
+ * Cached static data and parsed jurisdiction JSON to avoid repeated synchronous disk reads
  */
 let cachedStaticData: StaticData | null = null;
+let cachedProvincialSlugs: string[] | null = null;
+let cachedMunicipalitiesByProvince: Array<{
+  province: string;
+  municipalities: Array<{ slug: string; name: string }>;
+}> | null = null;
+const jurisdictionDataCache = new Map<string, Data>();
+const departmentDataCache = new Map<string, Department>();
 
 /**
  * Load and cache static data from data/static-data.json
@@ -340,14 +351,19 @@ type Data = {
  * // ["alberta", "british-columbia", "ontario"]
  */
 export function getProvincialSlugs(): string[] {
+  if (cachedProvincialSlugs) {
+    return cachedProvincialSlugs;
+  }
   const staticData = loadStaticData();
-  return Object.keys(staticData.structure.provincial).sort();
+  cachedProvincialSlugs = Object.keys(staticData.structure.provincial).sort();
+  return cachedProvincialSlugs;
 }
 
 /**
  * Get all municipalities grouped by their province.
  * Each municipality includes its slug and display name.
- * Uses static-data.json internally for structure, reads summary.json for names.
+ * Uses static-data.json (including cached display names when available) and caches
+ * the computed result in memory to avoid repeated synchronous disk reads.
  *
  * @returns Array of provinces with their municipalities
  * @example
@@ -361,6 +377,10 @@ export function getMunicipalitiesByProvince(): Array<{
   province: string;
   municipalities: Array<{ slug: string; name: string }>;
 }> {
+  if (cachedMunicipalitiesByProvince) {
+    return cachedMunicipalitiesByProvince;
+  }
+
   const staticData = loadStaticData();
   const result: Array<{
     province: string;
@@ -368,27 +388,35 @@ export function getMunicipalitiesByProvince(): Array<{
   }> = [];
 
   for (const province of Object.keys(staticData.structure.municipal)) {
-    const municipalitySlugs = Object.keys(
-      staticData.structure.municipal[province] || {},
-    );
+    const provinceMunicipalities =
+      staticData.structure.municipal[province] || {};
+    const municipalitySlugs = Object.keys(provinceMunicipalities);
 
     const municipalities = municipalitySlugs
       .map((slug) => {
-        // Try to get the name from summary.json, fallback to slug
-        const municipalityPath = path.join(
-          dataDir,
-          "municipal",
-          province,
-          slug,
-        );
-        const dataPath = getJurisdictionDataPath(municipalityPath);
-        const summaryPath = path.join(dataPath, "summary.json");
-        let name = slug;
-        try {
-          const summaryData = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
-          name = summaryData.name || slug;
-        } catch {
-          // Fallback to slug if we can't read the file
+        const entry = provinceMunicipalities[slug];
+        let name: string;
+        if (entry?.name) {
+          name = entry.name;
+        } else {
+          // Backward compatibility: fall back to summary.json if static-data.json lacks name
+          const municipalityPath = path.join(
+            dataDir,
+            "municipal",
+            province,
+            slug,
+          );
+          const dataPath = getJurisdictionDataPath(municipalityPath);
+          const summaryPath = path.join(dataPath, "summary.json");
+          name = slug;
+          try {
+            const summaryData = JSON.parse(
+              fs.readFileSync(summaryPath, "utf8"),
+            );
+            name = summaryData.name || slug;
+          } catch {
+            // Fallback to slug if we can't read the file
+          }
         }
         return { slug, name };
       })
@@ -400,15 +428,18 @@ export function getMunicipalitiesByProvince(): Array<{
   }
 
   // Sort provinces alphabetically by name
-  return result.sort((a, b) => {
+  cachedMunicipalitiesByProvince = result.sort((a, b) => {
     const nameA = provinceNames[a.province] || a.province;
     const nameB = provinceNames[b.province] || b.province;
     return nameA.localeCompare(nameB);
   });
+
+  return cachedMunicipalitiesByProvince;
 }
 
 /**
  * Get jurisdiction data, supporting both provincial and municipal paths.
+ * Results are cached in memory per (jurisdiction, year) to avoid repeated disk reads.
  * @param jurisdiction - Slug in format "province" (provincial), "province/municipality" (municipal), or just "municipality" (will search)
  * @param year - Optional year string (e.g., "2024") or null for latest
  * @throws Error if jurisdiction data is not found
@@ -417,6 +448,12 @@ export function getJurisdictionData(
   jurisdiction: string,
   year: string | null = null,
 ): Data {
+  const cacheKey = `${jurisdiction}::${year ?? "latest"}`;
+  const cached = jurisdictionDataCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const parts = jurisdiction.split("/");
   const jurisdictionPath = findJurisdictionDataPathWithYear(jurisdiction, year);
 
@@ -441,10 +478,12 @@ export function getJurisdictionData(
     const jurisdictionData = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
     const sankeyData = JSON.parse(fs.readFileSync(sankeyPath, "utf8"));
 
-    return {
+    const data: Data = {
       jurisdiction: { slug: parts[parts.length - 1], ...jurisdictionData },
       sankey: sankeyData,
     };
+    jurisdictionDataCache.set(cacheKey, data);
+    return data;
   } catch (error) {
     throw new Error(
       `Failed to parse data files for jurisdiction ${jurisdiction}: ${error instanceof Error ? error.message : String(error)}`,
@@ -454,6 +493,7 @@ export function getJurisdictionData(
 
 /**
  * Get department data for a specific jurisdiction and department.
+ * Results are cached in memory per (jurisdiction, year, department).
  * @param jurisdiction - Slug in format "province" (provincial), "province/municipality" (municipal), or just "municipality" (will search)
  * @param department - Department slug
  * @param year - Optional year string (e.g., "2024") or null for latest
@@ -464,6 +504,12 @@ export function getDepartmentData(
   department: string,
   year: string | null = null,
 ): Department {
+  const cacheKey = `${jurisdiction}::${year ?? "latest"}::${department}`;
+  const cached = departmentDataCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const jurisdictionPath = findJurisdictionDataPathWithYear(jurisdiction, year);
 
   if (!jurisdictionPath) {
@@ -487,10 +533,12 @@ export function getDepartmentData(
       fs.readFileSync(departmentPath, "utf8"),
     );
 
-    return {
+    const data: Department = {
       slug: department,
       ...departmentData,
     };
+    departmentDataCache.set(cacheKey, data);
+    return data;
   } catch (error) {
     throw new Error(
       `Failed to parse department data for ${department} in ${jurisdiction}: ${error instanceof Error ? error.message : String(error)}`,

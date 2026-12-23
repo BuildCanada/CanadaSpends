@@ -65,19 +65,28 @@ export function JurisdictionPageContent({
     ? ministriesArray.length
     : 0;
 
-  // Financial position figures (only available for provinces)
+  const formatBillions = (value: number) => {
+    const absolute = Math.abs(value);
+    const formatted =
+      absolute >= 1
+        ? `$${absolute.toFixed(2)}B`
+        : `$${(absolute * 1000).toFixed(0)}M`;
+    return `${value < 0 ? "-" : ""}${formatted.replace(".00B", "B")}`;
+  };
+
+  // Financial position figures (when available on audited statements)
   const hasDebtData =
-    jurisdiction.netDebt !== null &&
-    jurisdiction.totalDebt !== null &&
-    jurisdiction.debtInterest !== null;
+    typeof jurisdiction.netDebt === "number" &&
+    typeof jurisdiction.totalDebt === "number" &&
+    typeof jurisdiction.debtInterest === "number";
   const netDebtFormatted = hasDebtData
-    ? `$${jurisdiction.netDebt.toFixed(1)}B`
+    ? formatBillions(jurisdiction.netDebt)
     : null;
   const totalDebtFormatted = hasDebtData
-    ? `$${jurisdiction.totalDebt.toFixed(1)}B`
+    ? formatBillions(jurisdiction.totalDebt)
     : null;
   const interestOnDebtFormatted = hasDebtData
-    ? `$${jurisdiction.debtInterest.toFixed(1)}B`
+    ? formatBillions(jurisdiction.debtInterest)
     : null;
 
   const sumNode = (node?: SankeyNode): number => {
@@ -98,25 +107,20 @@ export function JurisdictionPageContent({
     (sankey as { population?: number }).population ??
     null;
 
-  const formatBillions = (value: number) => {
-    const absolute = Math.abs(value);
-    const formatted =
-      absolute >= 1
-        ? `$${absolute.toFixed(2)}B`
-        : `$${(absolute * 1000).toFixed(0)}M`;
-    return formatted.replace(".00B", "B");
-  };
-
   const perCapitaSpending = population
     ? Math.round((totalSpending * 1_000_000_000) / population)
     : null;
 
+  const isMunicipal = basePath.includes("/municipal/");
   const revenueRoot = sankey.revenue_data as SankeyNode | undefined;
-  const propertyTaxNode = revenueRoot?.children?.find(
-    (child) =>
-      child.name === "Property taxes & taxation from other governments" ||
-      "Property tax and business taxes",
-  );
+  const propertyTaxNode = isMunicipal
+    ? revenueRoot?.children?.find(
+        (child) =>
+          child.name === "Property taxes & taxation from other governments" ||
+          child.name === "Property tax and business taxes" ||
+          child.name.toLowerCase().includes("property tax"),
+      )
+    : undefined;
   const propertyTaxTotal = propertyTaxNode ? sumNode(propertyTaxNode) : null;
   const propertyTaxPerCapita =
     population && propertyTaxTotal !== null
@@ -283,10 +287,17 @@ export function JurisdictionPageContent({
           <Trans>Per Capita Spending</Trans>
           <Tooltip
             text={
-              <Trans>
-                Total spending divided by population. Useful for comparing
-                municipal efficiency across cities.
-              </Trans>
+              isMunicipal ? (
+                <Trans>
+                  Total spending divided by population. Useful for comparing
+                  municipal efficiency across cities.
+                </Trans>
+              ) : (
+                <Trans>
+                  Total spending divided by population. Useful for comparing
+                  government spending across jurisdictions.
+                </Trans>
+              )
             }
           >
             <HelpIcon />
@@ -299,9 +310,13 @@ export function JurisdictionPageContent({
           <Trans>per resident</Trans>
         </>
       ),
-      description: (
+      description: isMunicipal ? (
         <Trans>
           Annual municipal spending per {jurisdiction.name} resident
+        </Trans>
+      ) : (
+        <Trans>
+          Annual government spending per {jurisdiction.name} resident
         </Trans>
       ),
     });

@@ -5,7 +5,7 @@ import {
   FirstNationsFAQ,
   FirstNationsSearch,
 } from "@/components/first-nations";
-import { getAllFirstNations } from "@/lib/supabase";
+import { getAllFirstNations, type FirstNationInfo } from "@/lib/supabase";
 import { locales } from "@/lib/constants";
 import { generateHreflangAlternates } from "@/lib/utils";
 import { Metadata } from "next";
@@ -48,7 +48,15 @@ export default async function FirstNationsIndexPage({
   const { lang } = await params;
   initLingui(lang);
 
-  const firstNations = await getAllFirstNations();
+  let firstNations: FirstNationInfo[] = [];
+  try {
+    firstNations = await getAllFirstNations();
+  } catch (error) {
+    console.warn(
+      "[first-nations] Failed to fetch First Nations index (Supabase unreachable):",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 
   return (
     <Page>

@@ -2,7 +2,10 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { initLingui } from "@/initLingui";
 import { H1, Intro, Page, PageContent, Section } from "@/components/Layout";
 import { RemunerationOverview } from "@/components/first-nations";
-import { getBandRemunerationSummary } from "@/lib/supabase";
+import {
+  getBandRemunerationSummary,
+  type BandRemunerationSummary,
+} from "@/lib/supabase";
 import { locales } from "@/lib/constants";
 import { generateHreflangAlternates } from "@/lib/utils";
 import { Metadata } from "next";
@@ -45,7 +48,15 @@ export default async function RemunerationPage({
   const { lang } = await params;
   initLingui(lang);
 
-  const summaries = await getBandRemunerationSummary();
+  let summaries: BandRemunerationSummary[] = [];
+  try {
+    summaries = await getBandRemunerationSummary();
+  } catch (error) {
+    console.warn(
+      "[first-nations/remuneration] Failed to fetch remuneration summary (Supabase unreachable):",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 
   return (
     <Page>

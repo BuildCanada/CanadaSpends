@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useLingui, Trans } from "@lingui/react/macro";
 
@@ -893,7 +893,7 @@ const DEFAULT_INCOME = 100000;
 const DEFAULT_PROVINCE = "ontario";
 const DEFAULT_YEAR: SupportedYear = getDefaultYear();
 
-export default function TaxCalculatorPage() {
+function TaxCalculatorContent() {
   const { t, i18n } = useLingui();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -1157,5 +1157,13 @@ export default function TaxCalculatorPage() {
         </p>
       </Section>
     </PageContent>
+  );
+}
+
+export default function TaxCalculatorPage() {
+  return (
+    <Suspense fallback={null}>
+      <TaxCalculatorContent />
+    </Suspense>
   );
 }

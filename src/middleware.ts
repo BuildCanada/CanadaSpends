@@ -14,17 +14,19 @@ export function middleware(request: NextRequest) {
     (locale) => pathname.startsWith(`/${locale}/`) || pathname === `/${locale}`,
   );
 
-  const pathnameIsPostHog = pathname.startsWith("/ph");
+  const pathnameIsPostHog = pathname === "/ph" || pathname.startsWith("/ph/");
   const pathnameIsApi = pathname.startsWith("/api/");
   const pathnameIsSitemap = pathname === "/sitemap.xml";
   const pathnameIsRobots = pathname === "/robots.txt";
+  const pathnameIsLlms = pathname === "/llms.txt";
 
   if (
     pathnameHasLocale ||
     pathnameIsPostHog ||
     pathnameIsApi ||
     pathnameIsSitemap ||
-    pathnameIsRobots
+    pathnameIsRobots ||
+    pathnameIsLlms
   )
     return;
 
@@ -53,10 +55,12 @@ export const config = {
      * Match all request paths except:
      * - _next/static (static files)
      * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     * - images - .svg, .png, .jpg, .jpeg, .gif, .webp
-     * Feel free to modify this pattern to include more paths.
+     * - api/ (API routes)
+     * - ph and ph/ (PostHog proxy)
+     * - en, en/, fr, fr/ (already-localized routes)
+     * - llms.txt, robots.txt, sitemap.xml, favicon.ico
+     * - static assets & machine-readable files
      */
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|api/|ph(?:/|$)|(?:en|fr)(?:/|$)|llms\\.txt|robots\\.txt|sitemap\\.xml|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|avif|ico|woff2?|txt|xml|json|webmanifest)$).*)",
   ],
 };

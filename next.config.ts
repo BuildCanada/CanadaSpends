@@ -8,6 +8,11 @@ import {
 
 const nextConfig: NextConfig = {
   /* config options here */
+  compress: true,
+  poweredByHeader: false,
+  images: {
+    formats: ["image/avif", "image/webp"],
+  },
   typescript: {
     ignoreBuildErrors: true,
   },
@@ -17,6 +22,23 @@ const nextConfig: NextConfig = {
   pageExtensions: ["js", "jsx", "md", "mdx", "ts", "tsx"],
   experimental: {
     swcPlugins: [["@lingui/swc-plugin", {}]],
+    optimizePackageImports: [
+      "lucide-react",
+      "react-icons",
+      "recharts",
+      "d3-array",
+      "d3-format",
+      "d3-hierarchy",
+      "d3-scale",
+      "d3-selection",
+      "d3-shape",
+      "@radix-ui/react-accordion",
+      "@radix-ui/react-dialog",
+      "@radix-ui/react-dropdown-menu",
+      "@radix-ui/react-hover-card",
+      "@radix-ui/react-popover",
+      "@radix-ui/react-select",
+    ],
   },
   turbopack: {
     rules: {
@@ -141,6 +163,37 @@ const nextConfig: NextConfig = {
     // ========================================================================
 
     return redirects;
+  },
+  async headers() {
+    return [
+      {
+        source: "/:lang(en|fr)/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, s-maxage=3600, stale-while-revalidate=86400",
+          },
+        ],
+      },
+      {
+        source: "/:path*.woff2",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
+        source: "/:path*.(svg|png|webp|avif|jpg|jpeg|ico)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+    ];
   },
   async rewrites() {
     return [

@@ -1,16 +1,12 @@
 #!/usr/bin/env tsx
 /**
  * Generate static build-time data
- * Currently generates sitemap file stats (pre-computed file modification times)
- * Can be extended to generate other static build-time data in the future
+ * Scans data/ and articles/ to pre-compute jurisdiction structure, municipality display names,
+ * and sitemap file modification times.
  */
 
 import fs from "fs";
 import path from "path";
-import {
-  getProvincialSlugs,
-  getMunicipalitiesByProvince,
-} from "../src/lib/jurisdictions";
 import { getArticleSlugs } from "../src/lib/articles";
 import { locales } from "../src/locales";
 
@@ -38,6 +34,7 @@ interface StaticData {
       Record<
         string,
         {
+          name: string;
           years: string[];
           departmentsByYear: Record<string, string[]>; // year -> department slugs
         }
@@ -45,6 +42,23 @@ interface StaticData {
     >; // province -> municipality -> data
     articles: Record<string, string[]>; // lang -> article slugs
   };
+}
+
+/**
+ * List immediate subdirectory names inside a directory, sorted alphabetically.
+ */
+function listSubdirectories(dirPath: string): string[] {
+  if (!fs.existsSync(dirPath)) {
+    return [];
+  }
+  return fs
+    .readdirSync(dirPath)
+    .filter((entry) => {
+      if (entry.startsWith(".")) return false;
+      const fullPath = path.join(dirPath, entry);
+      return fs.statSync(fullPath).isDirectory();
+    })
+    .sort();
 }
 
 /**
@@ -85,6 +99,17 @@ function getFileLastModified(filePath: string): string | null {
   return null;
 }
 
+function readJurisdictionName(summaryPath: string, fallback: string): string {
+  try {
+    const summaryData = JSON.parse(fs.readFileSync(summaryPath, "utf8")) as {
+      name?: string;
+    };
+    return summaryData.name || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function generateStaticData(): StaticData {
   const fileStats: Record<string, string | null> = {};
   const structure: StaticData["structure"] = {
@@ -93,11 +118,14 @@ function generateStaticData(): StaticData {
     articles: {},
   };
 
-  // Provincial pages
-  const provinces = getProvincialSlugs();
+  // Provincial pages (discovered directly from filesystem)
+  const provincialDir = path.join(dataDir, "provincial");
+  const provinces = listSubdirectories(provincialDir);
   for (const province of provinces) {
-    const provincialPath = path.join(dataDir, "provincial", province);
+    const provincialPath = path.join(provincialDir, province);
     const years = getAvailableYears(provincialPath);
+    if (years.length === 0) continue;
+
     const departmentsByYear: Record<string, string[]> = {};
 
     // Latest year summary.json (for non-year pages)
@@ -126,7 +154,8 @@ function generateStaticData(): StaticData {
         const departmentFiles = fs
           .readdirSync(departmentsDir)
           .filter((f) => f.endsWith(".json"))
-          .map((f) => f.replace(".json", ""));
+          .map((f) => f.replace(".json", ""))
+          .sort();
         departments.push(...departmentFiles);
 
         for (const department of departmentFiles) {
@@ -147,34 +176,38 @@ function generateStaticData(): StaticData {
     };
   }
 
-  // Municipal pages
-  const municipalitiesByProvince = getMunicipalitiesByProvince();
-  for (const { province, municipalities } of municipalitiesByProvince) {
-    if (!structure.municipal[province]) {
-      structure.municipal[province] = {};
-    }
+  // Municipal pages (discovered directly from filesystem)
+  const municipalDir = path.join(dataDir, "municipal");
+  const municipalProvinces = listSubdirectories(municipalDir);
+  for (const province of municipalProvinces) {
+    const provinceDir = path.join(municipalDir, province);
+    const municipalitySlugs = listSubdirectories(provinceDir);
 
-    for (const municipality of municipalities) {
-      const municipalPath = path.join(
-        dataDir,
-        "municipal",
-        province,
-        municipality.slug,
-      );
+    for (const municipalitySlug of municipalitySlugs) {
+      const municipalPath = path.join(provinceDir, municipalitySlug);
       const years = getAvailableYears(municipalPath);
+      if (years.length === 0) continue;
+
+      if (!structure.municipal[province]) {
+        structure.municipal[province] = {};
+      }
+
       const departmentsByYear: Record<string, string[]> = {};
 
-      // Latest year summary.json (for non-year pages)
+      // Latest year summary.json (for non-year pages & display name)
       const latestYear = years[0];
-      if (latestYear) {
-        const latestYearPath = path.join(
-          municipalPath,
-          latestYear,
-          "summary.json",
-        );
-        fileStats[toRelativePath(latestYearPath)] =
-          getFileLastModified(latestYearPath);
-      }
+      const latestYearSummaryPath = path.join(
+        municipalPath,
+        latestYear,
+        "summary.json",
+      );
+      fileStats[toRelativePath(latestYearSummaryPath)] = getFileLastModified(
+        latestYearSummaryPath,
+      );
+      const displayName = readJurisdictionName(
+        latestYearSummaryPath,
+        municipalitySlug,
+      );
 
       // Year-specific summary.json files and departments
       for (const year of years) {
@@ -190,7 +223,8 @@ function generateStaticData(): StaticData {
           const departmentFiles = fs
             .readdirSync(departmentsDir)
             .filter((f) => f.endsWith(".json"))
-            .map((f) => f.replace(".json", ""));
+            .map((f) => f.replace(".json", ""))
+            .sort();
           departments.push(...departmentFiles);
 
           for (const department of departmentFiles) {
@@ -205,7 +239,8 @@ function generateStaticData(): StaticData {
         departmentsByYear[year] = departments;
       }
 
-      structure.municipal[province][municipality.slug] = {
+      structure.municipal[province][municipalitySlug] = {
+        name: displayName,
         years,
         departmentsByYear,
       };
