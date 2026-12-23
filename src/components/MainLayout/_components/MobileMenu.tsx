@@ -109,8 +109,10 @@ export function MobileMenu(props: MobileMenuProps) {
         {provinces.map((provinceSlug) => (
           <MobileNavLink
             key={provinceSlug}
-            href={`/${i18n.locale}/${provinceSlug}`}
-            active={pathname.startsWith(`/${i18n.locale}/${provinceSlug}`)}
+            href={`/${i18n.locale}/provincial/${provinceSlug}`}
+            active={pathname.startsWith(
+              `/${i18n.locale}/provincial/${provinceSlug}`,
+            )}
             onClick={() => setIsMenuOpen(false)}
           >
             <span className="pl-8 inline-block">
@@ -131,9 +133,9 @@ export function MobileMenu(props: MobileMenuProps) {
             {municipalities.map((municipality) => (
               <MobileNavLink
                 key={municipality.slug}
-                href={`/${i18n.locale}/${municipality.slug}`}
+                href={`/${i18n.locale}/municipal/${province}/${municipality.slug}`}
                 active={pathname.startsWith(
-                  `/${i18n.locale}/${municipality.slug}`,
+                  `/${i18n.locale}/municipal/${province}/${municipality.slug}`,
                 )}
                 onClick={() => setIsMenuOpen(false)}
               >
@@ -179,6 +181,20 @@ export function MobileMenu(props: MobileMenuProps) {
           onClick={() => setIsMenuOpen(false)}
         >
           <Trans>Spending Database</Trans>
+        </MobileNavLink>
+        <MobileNavLink
+          href={`/${i18n.locale}/compare`}
+          active={pathname === `/${i18n.locale}/compare`}
+          onClick={() => setIsMenuOpen(false)}
+        >
+          Compare Budgets
+        </MobileNavLink>
+        <MobileNavLink
+          href={`/${i18n.locale}/leads`}
+          active={pathname === `/${i18n.locale}/leads`}
+          onClick={() => setIsMenuOpen(false)}
+        >
+          Spending Leads
         </MobileNavLink>
         <MobileNavLink
           href={`/${i18n.locale}/about`}

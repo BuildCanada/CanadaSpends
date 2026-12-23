@@ -66,7 +66,13 @@ export default function DesktopNav(props: DesktopNavProps) {
     pathname.startsWith(`/${i18n.locale}/federal/budget`) ||
     pathname.startsWith(`/${i18n.locale}/provincial/`) ||
     pathname.startsWith(`/${i18n.locale}/municipal/`) ||
+    pathname === `/${i18n.locale}/compare` ||
     (firstSegment ? jurisdictionSlugsSet.has(firstSegment) : false);
+
+  const aboutActive =
+    pathname === `/${i18n.locale}/about` ||
+    pathname === `/${i18n.locale}/contact` ||
+    pathname === `/${i18n.locale}/whistleblowers`;
 
   return (
     <nav className="hidden min-[900px]:flex items-center space-x-8">
@@ -119,7 +125,7 @@ export default function DesktopNav(props: DesktopNavProps) {
                   {provinces.map((provinceSlug) => (
                     <DropdownMenu.Item key={provinceSlug} asChild>
                       <Link
-                        href={`/${i18n.locale}/${provinceSlug}`}
+                        href={`/${i18n.locale}/provincial/${provinceSlug}`}
                         className="px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground rounded cursor-pointer"
                       >
                         {provinceNames[provinceSlug]}
@@ -158,7 +164,7 @@ export default function DesktopNav(props: DesktopNavProps) {
                                 asChild
                               >
                                 <Link
-                                  href={`/${i18n.locale}/${municipality.slug}`}
+                                  href={`/${i18n.locale}/municipal/${province}/${municipality.slug}`}
                                   className="px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground rounded cursor-pointer"
                                 >
                                   {municipality.name}
@@ -173,6 +179,15 @@ export default function DesktopNav(props: DesktopNavProps) {
                 </DropdownMenu.SubContent>
               </DropdownMenu.Portal>
             </DropdownMenu.Sub>
+
+            <DropdownMenu.Item asChild>
+              <Link
+                href={`/${i18n.locale}/compare`}
+                className="px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground rounded cursor-pointer"
+              >
+                Compare Budgets
+              </Link>
+            </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
@@ -219,7 +234,9 @@ export default function DesktopNav(props: DesktopNavProps) {
           <button
             className={`relative py-2 text-sm font-medium flex min-[1055px]:hidden items-center gap-1 ${
               pathname === `/${i18n.locale}/tax-visualizer` ||
-              pathname === `/${i18n.locale}/search`
+              pathname === `/${i18n.locale}/search` ||
+              pathname === `/${i18n.locale}/compare` ||
+              pathname === `/${i18n.locale}/leads`
                 ? "text-black after:absolute after:bottom-0 after:left-0 after:w-full after:h-0.5 after:bg-black"
                 : "text-gray-600 hover:text-black"
             }`}
@@ -249,6 +266,22 @@ export default function DesktopNav(props: DesktopNavProps) {
                 <Trans>Spending Database</Trans>
               </Link>
             </DropdownMenu.Item>
+            <DropdownMenu.Item asChild>
+              <Link
+                href={`/${i18n.locale}/compare`}
+                className="px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground rounded cursor-pointer"
+              >
+                Compare
+              </Link>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item asChild>
+              <Link
+                href={`/${i18n.locale}/leads`}
+                className="px-3 py-2 text-sm hover:bg-accent hover:text-accent-foreground rounded cursor-pointer"
+              >
+                Leads
+              </Link>
+            </DropdownMenu.Item>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
@@ -267,11 +300,18 @@ export default function DesktopNav(props: DesktopNavProps) {
       >
         <Trans>Spending Database</Trans>
       </NavLink>
+      <NavLink
+        href={`/${i18n.locale}/leads`}
+        active={pathname === `/${i18n.locale}/leads`}
+        className="hidden min-[1055px]:block"
+      >
+        Leads
+      </NavLink>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild>
           <button
             className={`relative py-2 text-sm font-medium flex items-center gap-1 ${
-              spendingActive
+              aboutActive
                 ? "text-black after:absolute after:bottom-0 after:left-0 after:w-full after:h-0.5 after:bg-black"
                 : "text-gray-600 hover:text-black"
             }`}
