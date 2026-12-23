@@ -1,4 +1,6 @@
-import { hierarchy } from "d3";
+// @ts-expect-error -- @types/d3-hierarchy is transitive under @types/d3 in pnpm
+import { hierarchy as d3Hierarchy } from "d3-hierarchy";
+import type { hierarchy as D3HierarchyFn } from "d3";
 import { useCallback, useEffect, useState, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useLingui } from "@lingui/react/macro";
@@ -12,6 +14,8 @@ import {
   nodeToDepartment,
 } from "@/lib/sankeyDepartmentMappings";
 import { colours } from "@/styles/colours";
+
+const hierarchy = d3Hierarchy as typeof D3HierarchyFn;
 
 // Dynamically import React Select to avoid SSR hydration issues
 const Select = dynamic(() => import("react-select"), {

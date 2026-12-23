@@ -2,49 +2,86 @@
 "use client";
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, Suspense } from "react";
-import { usePostHog } from "posthog-js/react";
+import { useEffect, useRef, Suspense } from "react";
+import type { PostHog } from "posthog-js";
 
-import posthog from "posthog-js";
-import { PostHogProvider as PHProvider } from "posthog-js/react";
+const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
+
+let posthogPromise: Promise<PostHog | null> | null = null;
+
+function loadPostHog(): Promise<PostHog | null> {
+  if (!POSTHOG_KEY) return Promise.resolve(null);
+  if (!posthogPromise) {
+    posthogPromise = import("posthog-js")
+      .then(({ default: posthog }) => {
+        posthog.init(POSTHOG_KEY, {
+          api_host: "/ph",
+          ui_host: "https://us.posthog.com",
+          person_profiles: "always", // or 'always' to create profiles for anonymous users as well
+          capture_pageview: false, // Disable automatic pageview capture, as we capture manually
+          capture_pageleave: true, // Enable pageleave capture
+        });
+        return posthog;
+      })
+      .catch(() => {
+        posthogPromise = null;
+        return null;
+      });
+  }
+  return posthogPromise;
+}
+
+function scheduleIdle(fn: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  if (typeof window.requestIdleCallback === "function") {
+    const id = window.requestIdleCallback(fn, { timeout: 2000 });
+    return () => window.cancelIdleCallback(id);
+  }
+  const id = setTimeout(fn, 0);
+  return () => clearTimeout(id);
+}
 
 export function PostHogProvider({ children }: { children: React.ReactNode }) {
-  useEffect(() => {
-    if (process.env.NEXT_PUBLIC_POSTHOG_KEY) {
-      posthog.init(process.env.NEXT_PUBLIC_POSTHOG_KEY, {
-        api_host: "/ph",
-        ui_host: "https://us.posthog.com",
-        person_profiles: "always", // or 'always' to create profiles for anonymous users as well
-        capture_pageview: false, // Disable automatic pageview capture, as we capture manually
-        capture_pageleave: true, // Enable pageleave capture
-      });
-    }
-  }, []);
+  if (!POSTHOG_KEY) {
+    return <>{children}</>;
+  }
 
   return (
-    <PHProvider client={posthog}>
+    <>
       <SuspendedPostHogPageView />
       {children}
-    </PHProvider>
+    </>
   );
 }
 
 function PostHogPageView() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const posthog = usePostHog();
+  const lastCapturedUrlRef = useRef<string | null>(null);
 
-  // Track pageviews
+  // Track pageviews lazily after idle
   useEffect(() => {
-    if (pathname && posthog) {
-      let url = window.origin + pathname;
-      if (searchParams.toString()) {
-        url = url + "?" + searchParams.toString();
-      }
+    if (!pathname || !POSTHOG_KEY) return;
 
-      posthog.capture("$pageview", { $current_url: url });
-    }
-  }, [pathname, searchParams, posthog]);
+    let cancelled = false;
+    const query = searchParams.toString();
+    const url = window.origin + pathname + (query ? `?${query}` : "");
+
+    const cancelIdle = scheduleIdle(() => {
+      if (cancelled) return;
+      void loadPostHog().then((ph) => {
+        if (cancelled || !ph) return;
+        if (lastCapturedUrlRef.current === url) return;
+        lastCapturedUrlRef.current = url;
+        ph.capture("$pageview", { $current_url: url });
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      cancelIdle();
+    };
+  }, [pathname, searchParams]);
 
   return null;
 }

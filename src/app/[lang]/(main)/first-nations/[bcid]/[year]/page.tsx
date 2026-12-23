@@ -16,18 +16,26 @@ export const revalidate = 3600;
 export const dynamicParams = true;
 
 export async function generateStaticParams() {
-  const firstNations = await getAllFirstNations();
+  try {
+    const firstNations = await getAllFirstNations();
 
-  // Pre-generate pages for all First Nations with all their available years
-  return locales.flatMap((lang) =>
-    firstNations.flatMap((firstNation) =>
-      firstNation.availableYears.map((year) => ({
-        lang,
-        bcid: firstNation.bcid,
-        year,
-      })),
-    ),
-  );
+    // Pre-generate pages for all First Nations with all their available years
+    return locales.flatMap((lang) =>
+      firstNations.flatMap((firstNation) =>
+        firstNation.availableYears.map((year) => ({
+          lang,
+          bcid: firstNation.bcid,
+          year,
+        })),
+      ),
+    );
+  } catch (error) {
+    console.warn(
+      "[first-nations/[bcid]/[year]] Skipping static params pre-generation (Supabase unreachable):",
+      error instanceof Error ? error.message : String(error),
+    );
+    return [];
+  }
 }
 
 export async function generateMetadata({

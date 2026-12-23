@@ -2,11 +2,16 @@ import { allMessages } from "@/appRouterI18n";
 import { LinguiClientProvider } from "@/components/LinguiClientProvider";
 import { initLingui, PageLangParam } from "@/initLingui";
 import { generateHreflangAlternates } from "@/lib/utils";
+import { locales } from "@/locales";
 import { useLingui } from "@lingui/react/macro";
 import { PropsWithChildren } from "react";
 import { Toaster } from "sonner";
 import "./globals.css";
 import { PostHogProvider } from "./providers";
+
+export async function generateStaticParams() {
+  return locales.map((lang) => ({ lang }));
+}
 
 export async function generateMetadata(
   props: PropsWithChildren<PageLangParam>,
@@ -67,11 +72,34 @@ export default async function RootLayout({
 
   return (
     <html lang={lang}>
+      <head>
+        <link
+          rel="preload"
+          href="/soehne-kraftig.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="preload"
+          href="/financier-text-regular.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="preload"
+          href="/founders-grotesk-mono-regular.woff2"
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+      </head>
       <body className="antialiased">
         <PostHogProvider>
           <LinguiClientProvider
             initialLocale={lang}
-            initialMessages={allMessages[lang]!}
+            initialMessages={allMessages[lang] ?? allMessages["en"]!}
           >
             {children}
             <Toaster position="top-right" richColors />
