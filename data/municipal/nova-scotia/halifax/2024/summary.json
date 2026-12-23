@@ -1,0 +1,95 @@
+{
+  "name": "Halifax",
+  "financialYear": "2023-24",
+  "source": "https://www.halifax.ca/sites/default/files/documents/city-hall/budget-finances/march-31-2024-audited-financial-statements-cao-approved.pdf",
+  "sources": [
+    {
+      "label": "Halifax Regional Municipality — Consolidated Financial Statements (Year Ended March 31, 2024)",
+      "url": "https://www.halifax.ca/sites/default/files/documents/city-hall/budget-finances/march-31-2024-audited-financial-statements-cao-approved.pdf",
+      "scope": "Consolidated Statement of Financial Position (p. 3), Statement of Operations (p. 4), Note 12 (p. 20), Note 19 (p. 27), Segment Disclosure (p. 34)"
+    },
+    {
+      "label": "Halifax Regional Municipality — Consolidated Financial Statements (Year Ended March 31, 2025, Note 2 restatement cross-check)",
+      "url": "https://www.halifax.ca/sites/default/files/documents/city-hall/budget-finances/financialstatementsmarch312025_0.pdf",
+      "scope": "Confirmed zero restatement of FY 2023-24 operations; Note 2 restated March 31, 2024 Net Financial Assets to $569,130K"
+    },
+    {
+      "label": "Halifax Regional Municipality — 2024/25 Strategic Performance Report (Statistics Canada Table 17-10-0152-01)",
+      "url": "https://www.halifax.ca/sites/default/files/documents/city-hall/2024-25-strategic-performance-report-final.pdf",
+      "scope": "Official HRM population estimate for FY 2023-24 (491,437 as of July 1, 2023; 503,037 as of July 1, 2024)"
+    }
+  ],
+  "totalProvincialSpending": 1.274758,
+  "totalProvincialSpendingFormatted": "$1.27B",
+  "totalEmployees": null,
+  "netDebt": -0.56913,
+  "totalDebt": 0.245837,
+  "debtInterest": 0.006264,
+  "population": 491437,
+  "budgetBalance": 0.065688,
+  "budgetBalanceFormatted": "$65.7M",
+  "perCapitaSpending": 2594,
+  "propertyTaxRevenue": 0.999392,
+  "propertyTaxRevenueFormatted": "$999.4M",
+  "propertyTaxPerCapita": 2034,
+  "ministries": [
+    {
+      "name": "Transportation services",
+      "slug": "transportation-services",
+      "totalSpending": 0.372811,
+      "totalSpendingFormatted": "$372.8M",
+      "percentage": 29.2456,
+      "percentageFormatted": "29.2%"
+    },
+    {
+      "name": "Protective services",
+      "slug": "protective-services",
+      "totalSpending": 0.291549,
+      "totalSpendingFormatted": "$291.5M",
+      "percentage": 22.8709,
+      "percentageFormatted": "22.9%"
+    },
+    {
+      "name": "Educational services",
+      "slug": "educational-services",
+      "totalSpending": 0.18813,
+      "totalSpendingFormatted": "$188.1M",
+      "percentage": 14.7581,
+      "percentageFormatted": "14.8%"
+    },
+    {
+      "name": "Recreation and cultural services",
+      "slug": "recreation-and-cultural-services",
+      "totalSpending": 0.179313,
+      "totalSpendingFormatted": "$179.3M",
+      "percentage": 14.0664,
+      "percentageFormatted": "14.1%"
+    },
+    {
+      "name": "General government services",
+      "slug": "general-government-services",
+      "totalSpending": 0.151983,
+      "totalSpendingFormatted": "$152M",
+      "percentage": 11.9225,
+      "percentageFormatted": "11.9%"
+    },
+    {
+      "name": "Environmental services",
+      "slug": "environmental-services",
+      "totalSpending": 0.048389,
+      "totalSpendingFormatted": "$48.4M",
+      "percentage": 3.7959,
+      "percentageFormatted": "3.8%"
+    },
+    {
+      "name": "Planning and development services",
+      "slug": "planning-and-development-services",
+      "totalSpending": 0.042583,
+      "totalSpendingFormatted": "$42.6M",
+      "percentage": 3.3405,
+      "percentageFormatted": "3.3%"
+    }
+  ],
+  "methodology": "Figures are sourced directly from Halifax Regional Municipality's (HRM) audited Consolidated Financial Statements for the fiscal year ended March 31, 2024 (FY 2023-24, matching Canada Spends' convention of filing March 31 fiscal year-ends under their ending calendar year), audited by KPMG LLP with an unmodified opinion (September 3, 2024). Cross-checked against the March 31, 2025 audited statements, which confirmed zero restatement to FY 2023-24 revenues, expenses, or annual surplus while restating March 31, 2024 Net Financial Assets from $579.6M to $569.1M (Note 2, reflected here as netDebt: -$0.569B). Unlike Ontario, Alberta, and Manitoba cities that net out provincial school requisitions, Nova Scotia municipalities record mandatory and supplementary education contributions ($188.1M, Note 19) on both the revenue (Taxation) and expense (Educational services) sides of the Consolidated Statement of Operations. Population (491,437 as of July 1, 2023, mid-point of FY 2023-24) is from Statistics Canada Table 17-10-0152-01 as published in HRM's 2024/25 Strategic Performance Report.",
+  "generatedAt": "2026-12-23T15:04:14Z"
+}

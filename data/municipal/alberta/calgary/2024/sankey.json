@@ -1,0 +1,125 @@
+{
+  "total": 6.090318,
+  "spending": 4.985207,
+  "revenue": 6.090318,
+  "population": 1491900,
+  "budget_balance": 1.105111,
+  "per_capita_spending": 3342,
+  "property_tax_revenue": 2.627877,
+  "property_tax_per_capita": 1761,
+  "spending_data": {
+    "name": "Spending",
+    "children": [
+      {
+        "name": "Operational services",
+        "amount": 2.352755
+      },
+      {
+        "name": "Community services",
+        "amount": 1.626943
+      },
+      {
+        "name": "General government",
+        "amount": 0.526276
+      },
+      {
+        "name": "Infrastructure services",
+        "amount": 0.243144
+      },
+      {
+        "name": "Planning and development services",
+        "amount": 0.236089
+      }
+    ]
+  },
+  "revenue_data": {
+    "name": "Revenue",
+    "children": [
+      {
+        "name": "Property taxes (net of provincial requisition)",
+        "amount": 2.627877
+      },
+      {
+        "name": "Sales of goods and services",
+        "amount": 1.341457
+      },
+      {
+        "name": "Government transfers",
+        "children": [
+          {
+            "name": "Government transfers → Capital",
+            "children": [
+              {
+                "name": "Government transfers → Capital → Province of Alberta",
+                "amount": 0.463392
+              },
+              {
+                "name": "Government transfers → Capital → Government of Canada",
+                "amount": 0.221456
+              }
+            ]
+          },
+          {
+            "name": "Government transfers → Operating",
+            "children": [
+              {
+                "name": "Government transfers → Operating → Province of Alberta",
+                "amount": 0.169756
+              },
+              {
+                "name": "Government transfers → Operating → Government of Canada",
+                "amount": 0.008857
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Developer contributions-in-kind (capital)",
+        "amount": 0.345075
+      },
+      {
+        "name": "Investment income",
+        "amount": 0.312073
+      },
+      {
+        "name": "Equity in earnings of ENMAX Corporation",
+        "children": [
+          {
+            "name": "Equity in earnings of ENMAX Corporation → Dividend income from ENMAX",
+            "amount": 0.095
+          },
+          {
+            "name": "Equity in earnings of ENMAX Corporation → Equity in gain from ENMAX",
+            "amount": 0.086248
+          }
+        ]
+      },
+      {
+        "name": "Licences, permits and fees",
+        "amount": 0.153977
+      },
+      {
+        "name": "Developer contributions (capital)",
+        "amount": 0.145368
+      },
+      {
+        "name": "Fines and penalties",
+        "amount": 0.075731
+      },
+      {
+        "name": "Miscellaneous revenue & gain on sale",
+        "children": [
+          {
+            "name": "Miscellaneous revenue & gain on sale → Miscellaneous revenue",
+            "amount": 0.02806
+          },
+          {
+            "name": "Miscellaneous revenue & gain on sale → Gain on sale",
+            "amount": 0.015991
+          }
+        ]
+      }
+    ]
+  }
+}
