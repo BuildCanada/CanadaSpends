@@ -1,10 +1,13 @@
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, memo } from "react";
 import Link from "next/link";
 import { Trans } from "@lingui/react/macro";
 import { Search } from "lucide-react";
 import type { FirstNationInfo } from "@/lib/supabase/types";
+import { PaginationControls, paginateItems, useIsMobile } from "./pagination";
+
+export const FIRST_NATIONS_PAGE_SIZE = 50;
 
 const PROVINCE_NAMES: Record<string, string> = {
   AB: "Alberta",
@@ -75,7 +78,59 @@ const DataIndicator = ({
   );
 };
 
-type SortOption = "alphabetical" | "population";
+export type SortOption = "alphabetical" | "population";
+
+export interface FirstNationsFilterOptions {
+  searchQuery: string;
+  selectedYear: string;
+  selectedProvince: string;
+  sortBy: SortOption;
+}
+
+export function filterAndSortFirstNations(
+  firstNations: FirstNationInfo[],
+  {
+    searchQuery,
+    selectedYear,
+    selectedProvince,
+    sortBy,
+  }: FirstNationsFilterOptions,
+): FirstNationInfo[] {
+  let result = firstNations;
+
+  // Filter by year
+  if (selectedYear) {
+    result = result.filter((firstNation) =>
+      firstNation.availableYears.includes(selectedYear),
+    );
+  }
+
+  // Filter by province
+  if (selectedProvince) {
+    result = result.filter(
+      (firstNation) => firstNation.province === selectedProvince,
+    );
+  }
+
+  // Filter by search query
+  if (searchQuery.trim()) {
+    const query = searchQuery.toLowerCase();
+    result = result.filter((firstNation) =>
+      firstNation.name.toLowerCase().includes(query),
+    );
+  }
+
+  // Sort results
+  if (sortBy === "alphabetical") {
+    return [...result].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  return [...result].sort((a, b) => {
+    const popA = a.populationOnReserve ?? 0;
+    const popB = b.populationOnReserve ?? 0;
+    return popB - popA; // Descending order (highest population first)
+  });
+}
 
 export function FirstNationsSearch({
   firstNations,
@@ -85,6 +140,10 @@ export function FirstNationsSearch({
   const [selectedYear, setSelectedYear] = useState<string>("");
   const [selectedProvince, setSelectedProvince] = useState<string>("");
   const [sortBy, setSortBy] = useState<SortOption>("alphabetical");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [showAll, setShowAll] = useState(false);
+
+  const isMobile = useIsMobile();
 
   // Extract all unique years from all First Nations, sorted ascending (oldest first)
   const availableYears = useMemo(() => {
@@ -106,61 +165,98 @@ export function FirstNationsSearch({
     return Array.from(provincesSet).sort((a, b) => a.localeCompare(b));
   }, [firstNations]);
 
-  const filteredFirstNations = useMemo(() => {
-    let result = firstNations;
+  const filteredFirstNations = useMemo(
+    () =>
+      filterAndSortFirstNations(firstNations, {
+        searchQuery,
+        selectedYear,
+        selectedProvince,
+        sortBy,
+      }),
+    [firstNations, searchQuery, selectedYear, selectedProvince, sortBy],
+  );
 
-    // Filter by year
-    if (selectedYear) {
-      result = result.filter((firstNation) =>
-        firstNation.availableYears.includes(selectedYear),
-      );
-    }
-
-    // Filter by province
-    if (selectedProvince) {
-      result = result.filter(
-        (firstNation) => firstNation.province === selectedProvince,
-      );
-    }
-
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
-      result = result.filter((firstNation) =>
-        firstNation.name.toLowerCase().includes(query),
-      );
-    }
-
-    // Sort results
-    if (sortBy === "alphabetical") {
-      result = [...result].sort((a, b) => a.name.localeCompare(b.name));
-    } else if (sortBy === "population") {
-      result = [...result].sort((a, b) => {
-        const popA = a.populationOnReserve ?? 0;
-        const popB = b.populationOnReserve ?? 0;
-        return popB - popA; // Descending order (highest population first)
-      });
-    }
-
-    return result;
-  }, [firstNations, searchQuery, selectedYear, selectedProvince, sortBy]);
+  const {
+    items: visibleFirstNations,
+    currentPage: safePage,
+    totalPages,
+    startIndex,
+    endIndex,
+  } = useMemo(
+    () =>
+      paginateItems(
+        filteredFirstNations,
+        currentPage,
+        FIRST_NATIONS_PAGE_SIZE,
+        {
+          showAll,
+        },
+      ),
+    [filteredFirstNations, currentPage, showAll],
+  );
 
   // Years to display in columns (filtered if a year is selected)
-  const displayYears = selectedYear ? [selectedYear] : availableYears;
+  const displayYears = useMemo(
+    () => (selectedYear ? [selectedYear] : availableYears),
+    [selectedYear, availableYears],
+  );
 
-  // Ref for scrolling table to the end
+  // Ref for scrolling table to the end and scrolling pagination back to results top
   const tableContainerRef = useRef<HTMLDivElement>(null);
+  const resultsTopRef = useRef<HTMLDivElement>(null);
 
-  // Scroll to the end on mount
+  // Scroll to the end on mount and when visible data/columns/layout change
   useEffect(() => {
-    if (tableContainerRef.current) {
+    if (!isMobile && tableContainerRef.current) {
       tableContainerRef.current.scrollLeft =
         tableContainerRef.current.scrollWidth;
     }
-  }, [filteredFirstNations, displayYears]);
+  }, [visibleFirstNations, displayYears, isMobile]);
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+    setShowAll(false);
+  };
+
+  const handleProvinceChange = (value: string) => {
+    setSelectedProvince(value);
+    setCurrentPage(1);
+    setShowAll(false);
+  };
+
+  const handleYearChange = (value: string) => {
+    setSelectedYear(value);
+    setCurrentPage(1);
+    setShowAll(false);
+  };
+
+  const handleSortChange = (value: SortOption) => {
+    setSortBy(value);
+    setCurrentPage(1);
+    setShowAll(false);
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    setShowAll(false);
+    setCurrentPage(nextPage);
+    resultsTopRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+    });
+  };
+
+  const handleToggleShowAll = () => {
+    setShowAll((prev) => {
+      if (prev) {
+        setCurrentPage(1);
+      }
+      return !prev;
+    });
+  };
 
   return (
-    <div>
+    <div ref={resultsTopRef}>
       <div className="flex flex-col md:flex-row gap-4 mb-6">
         {/* Search bar - full width on mobile, flex-1 on desktop */}
         <div className="relative w-full md:flex-1">
@@ -170,8 +266,9 @@ export function FirstNationsSearch({
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Search First Nations..."
+            aria-label="Search First Nations"
             className="block w-full pl-10 pr-3 py-3 border border-gray-300 shadow-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-auburn-500 focus:border-auburn-500 text-base"
           />
         </div>
@@ -179,7 +276,8 @@ export function FirstNationsSearch({
         <div className="grid grid-cols-3 gap-2 md:contents">
           <select
             value={selectedProvince}
-            onChange={(e) => setSelectedProvince(e.target.value)}
+            onChange={(e) => handleProvinceChange(e.target.value)}
+            aria-label="Filter by province"
             className="block w-full md:w-64 py-3 px-3 border border-gray-300 shadow-sm focus:outline-none focus:ring-2 focus:ring-auburn-500 focus:border-auburn-500 text-base bg-white"
           >
             <option value="">All provinces</option>
@@ -191,7 +289,8 @@ export function FirstNationsSearch({
           </select>
           <select
             value={selectedYear}
-            onChange={(e) => setSelectedYear(e.target.value)}
+            onChange={(e) => handleYearChange(e.target.value)}
+            aria-label="Filter by year"
             className="block w-full md:w-48 py-3 px-3 border border-gray-300 shadow-sm focus:outline-none focus:ring-2 focus:ring-auburn-500 focus:border-auburn-500 text-base bg-white"
           >
             <option value="">All years</option>
@@ -203,7 +302,8 @@ export function FirstNationsSearch({
           </select>
           <select
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortOption)}
+            onChange={(e) => handleSortChange(e.target.value as SortOption)}
+            aria-label="Sort First Nations"
             className="block w-full md:w-48 py-3 px-3 border border-gray-300 shadow-sm focus:outline-none focus:ring-2 focus:ring-auburn-500 focus:border-auburn-500 text-base bg-white"
           >
             <option value="alphabetical">Sort: A-Z</option>
@@ -255,68 +355,82 @@ export function FirstNationsSearch({
             </span>
           </div>
 
-          {/* Mobile Card View */}
-          <div className="md:hidden flex flex-col gap-3">
-            {filteredFirstNations.map((firstNation) => (
-              <FirstNationCard
-                key={firstNation.bcid}
-                firstNation={firstNation}
-                lang={lang}
-                displayYears={displayYears}
-              />
-            ))}
-          </div>
-
-          {/* Desktop Table View */}
-          <div
-            ref={tableContainerRef}
-            className="hidden md:flex relative w-screen -ml-[50vw] left-1/2 right-1/2 overflow-auto border-y border-gray-200 justify-center"
-          >
-            <table className="divide-y divide-gray-200 table-fixed">
-              <thead className="bg-gray-50 sticky top-0 z-20 shadow-sm">
-                <tr>
-                  <th
-                    scope="col"
-                    className="sticky left-0 z-30 bg-gray-50 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[250px] max-w-[250px]"
-                  >
-                    <Trans>First Nation</Trans>
-                  </th>
-                  <th
-                    scope="col"
-                    className="sticky left-[250px] z-30 bg-gray-50 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[60px] shadow-[inset_1px_0_0_0_rgb(229,231,235),4px_0_0_0_rgb(249,250,251)]"
-                  >
-                    <Trans>Prov.</Trans>
-                  </th>
-                  {displayYears.map((year) => (
+          {isMobile ? (
+            /* Mobile Card View (mounted only on < md viewports after hydration) */
+            <div className="flex flex-col gap-3">
+              {visibleFirstNations.map((firstNation) => (
+                <FirstNationCard
+                  key={firstNation.bcid}
+                  firstNation={firstNation}
+                  lang={lang}
+                  displayYears={displayYears}
+                />
+              ))}
+            </div>
+          ) : (
+            /* Desktop Table View (SSR default + >= md viewports; horizontally scrollable if viewed pre-hydration) */
+            <div
+              ref={tableContainerRef}
+              className="flex relative w-screen -ml-[50vw] left-1/2 right-1/2 overflow-auto border-y border-gray-200"
+            >
+              <table className="divide-y divide-gray-200 table-fixed mx-auto shrink-0">
+                <thead className="bg-gray-50 sticky top-0 z-20 shadow-sm">
+                  <tr>
                     <th
-                      key={year}
                       scope="col"
-                      className="px-3 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider w-[80px]"
+                      className="sticky left-0 z-30 bg-gray-50 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[250px] max-w-[250px]"
                     >
-                      {formatFiscalYearShort(year)}
+                      <Trans>First Nation</Trans>
                     </th>
+                    <th
+                      scope="col"
+                      className="sticky left-[250px] z-30 bg-gray-50 px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[60px] shadow-[inset_1px_0_0_0_rgb(229,231,235),4px_0_0_0_rgb(249,250,251)]"
+                    >
+                      <Trans>Prov.</Trans>
+                    </th>
+                    {displayYears.map((year) => (
+                      <th
+                        key={year}
+                        scope="col"
+                        className="px-3 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider w-[80px]"
+                      >
+                        {formatFiscalYearShort(year)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {visibleFirstNations.map((firstNation) => (
+                    <FirstNationRow
+                      key={firstNation.bcid}
+                      firstNation={firstNation}
+                      lang={lang}
+                      displayYears={displayYears}
+                    />
                   ))}
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {filteredFirstNations.map((firstNation) => (
-                  <FirstNationRow
-                    key={firstNation.bcid}
-                    firstNation={firstNation}
-                    lang={lang}
-                    displayYears={displayYears}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <PaginationControls
+            currentPage={safePage}
+            totalPages={totalPages}
+            totalItems={filteredFirstNations.length}
+            startIndex={startIndex}
+            endIndex={endIndex}
+            pageSize={FIRST_NATIONS_PAGE_SIZE}
+            onPageChange={handlePageChange}
+            showAll={showAll}
+            onToggleShowAll={handleToggleShowAll}
+          />
         </>
       )}
     </div>
   );
 }
 
-function FirstNationCard({
+export const FirstNationCard = memo(function FirstNationCard({
   firstNation,
   lang,
   displayYears,
@@ -423,9 +537,9 @@ function FirstNationCard({
       {renderStatusMessage()}
     </div>
   );
-}
+});
 
-function FirstNationRow({
+export const FirstNationRow = memo(function FirstNationRow({
   firstNation,
   lang,
   displayYears,
@@ -532,7 +646,7 @@ function FirstNationRow({
         })}
     </tr>
   );
-}
+});
 
 function formatFiscalYear(year: string | undefined): string {
   if (!year) return "N/A";

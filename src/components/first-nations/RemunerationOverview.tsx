@@ -1,23 +1,30 @@
 "use client";
 
-import { useState, useMemo, useCallback, useEffect, useRef, memo } from "react";
+import {
+  useState,
+  useMemo,
+  useCallback,
+  useEffect,
+  useRef,
+  useId,
+  memo,
+} from "react";
 import Link from "next/link";
 import { Trans } from "@lingui/react/macro";
 import {
   Search,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   ChevronsUpDown,
-  FileText,
   Loader2,
 } from "lucide-react";
 import type {
   BandRemunerationSummary,
   RemunerationEntryRow,
 } from "@/lib/supabase/remuneration";
+import { PaginationControls, paginateItems, useIsMobile } from "./pagination";
 
-const PAGE_SIZE = 100;
+export const REMUNERATION_PAGE_SIZE = 25;
 
 const PROVINCE_NAMES: Record<string, string> = {
   AB: "Alberta",
@@ -39,6 +46,13 @@ const SUPABASE_BASE_URL = "https://api.buildcanada.com/rest/v1";
 const SUPABASE_API_KEY = "sb_publishable_nDRd3MFmMdzRsDfAkDPc3g_xWbSiV19";
 const CDN_BASE_URL = "https://cdn.canadaspends.com";
 
+const CURRENCY_FORMATTER = new Intl.NumberFormat("en-CA", {
+  style: "currency",
+  currency: "CAD",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
 function formatCurrency(value: number | null | undefined): string {
   if (value === undefined || value === null) return "-";
   const absolute = Math.abs(value);
@@ -48,12 +62,7 @@ function formatCurrency(value: number | null | undefined): string {
   if (absolute >= 1_000) {
     return `$${(value / 1_000).toFixed(0)}K`;
   }
-  return new Intl.NumberFormat("en-CA", {
-    style: "currency",
-    currency: "CAD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(value);
+  return CURRENCY_FORMATTER.format(value);
 }
 
 function formatNumber(value: number | null | undefined): string {
@@ -61,7 +70,7 @@ function formatNumber(value: number | null | undefined): string {
   return value.toLocaleString("en-CA");
 }
 
-type SortKey =
+export type SortKey =
   | "band_name"
   | "province"
   | "fiscal_year_end"
@@ -73,7 +82,7 @@ type SortKey =
   | "total_expenses"
   | "total_remuneration";
 
-type SortDirection = "asc" | "desc";
+export type SortDirection = "asc" | "desc";
 
 const COLUMN_COUNT = 11;
 
@@ -105,6 +114,56 @@ function getSortValue(
   }
 }
 
+export interface RemunerationFilterOptions {
+  searchQuery: string;
+  selectedProvince: string;
+  selectedYear: string;
+  sortKey: SortKey;
+  sortDirection: SortDirection;
+}
+
+export function filterAndSortRemunerationSummaries(
+  summaries: BandRemunerationSummary[],
+  {
+    searchQuery,
+    selectedProvince,
+    selectedYear,
+    sortKey,
+    sortDirection,
+  }: RemunerationFilterOptions,
+): BandRemunerationSummary[] {
+  let result = summaries;
+
+  if (selectedYear) {
+    result = result.filter((s) => s.fiscal_year_end === Number(selectedYear));
+  }
+
+  if (selectedProvince) {
+    result = result.filter((s) => s.province === selectedProvince);
+  }
+
+  if (searchQuery.trim()) {
+    const query = searchQuery.toLowerCase();
+    result = result.filter(
+      (s) =>
+        s.band_name.toLowerCase().includes(query) ||
+        (s.chief_name && s.chief_name.toLowerCase().includes(query)),
+    );
+  }
+
+  return [...result].sort((a, b) => {
+    const aVal = getSortValue(a, sortKey);
+    const bVal = getSortValue(b, sortKey);
+    let cmp: number;
+    if (typeof aVal === "string" && typeof bVal === "string") {
+      cmp = aVal.localeCompare(bVal);
+    } else {
+      cmp = (aVal as number) - (bVal as number);
+    }
+    return sortDirection === "asc" ? cmp : -cmp;
+  });
+}
+
 function SortIcon({
   columnKey,
   activeKey,
@@ -124,6 +183,52 @@ function SortIcon({
   );
 }
 
+interface RowIconIds {
+  chevronRightId: string;
+  fileTextId: string;
+}
+
+function RowIconSprite({ chevronRightId, fileTextId }: RowIconIds) {
+  return (
+    <svg
+      width="0"
+      height="0"
+      className="absolute overflow-hidden pointer-events-none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <symbol
+          id={chevronRightId}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m9 18 6-6-6-6" />
+        </symbol>
+        <symbol
+          id={fileTextId}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+          <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+          <path d="M10 9H8" />
+          <path d="M16 13H8" />
+          <path d="M16 17H8" />
+        </symbol>
+      </defs>
+    </svg>
+  );
+}
+
 interface RemunerationOverviewProps {
   summaries: BandRemunerationSummary[];
   lang: string;
@@ -139,7 +244,19 @@ export function RemunerationOverview({
   const [selectedYear, setSelectedYear] = useState<string>("");
   const [sortKey, setSortKey] = useState<SortKey>("total_remuneration");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [extraRows, setExtraRows] = useState(0);
+
+  const isMobile = useIsMobile();
+  const rawSpriteId = useId();
+  const iconIds = useMemo<RowIconIds>(() => {
+    const safePrefix = rawSpriteId.replace(/[^a-zA-Z0-9_-]/g, "") || "rem";
+    return {
+      chevronRightId: `fn-${safePrefix}-cr`,
+      fileTextId: `fn-${safePrefix}-ft`,
+    };
+  }, [rawSpriteId]);
+  const resultsTopRef = useRef<HTMLDivElement>(null);
 
   // Debounce search input
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
@@ -149,7 +266,8 @@ export function RemunerationOverview({
     }
     debounceRef.current = setTimeout(() => {
       setDebouncedSearch(searchQuery);
-      setVisibleCount(PAGE_SIZE); // Reset pagination on search change
+      setCurrentPage(1);
+      setExtraRows(0);
     }, 300);
     return () => {
       if (debounceRef.current) {
@@ -157,11 +275,6 @@ export function RemunerationOverview({
       }
     };
   }, [searchQuery]);
-
-  // Reset pagination when filters change
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [selectedProvince, selectedYear, sortKey, sortDirection]);
 
   const isSearching = debouncedSearch !== searchQuery;
 
@@ -181,6 +294,18 @@ export function RemunerationOverview({
     return Array.from(provincesSet).sort();
   }, [summaries]);
 
+  const handleProvinceChange = (value: string) => {
+    setSelectedProvince(value);
+    setCurrentPage(1);
+    setExtraRows(0);
+  };
+
+  const handleYearChange = (value: string) => {
+    setSelectedYear(value);
+    setCurrentPage(1);
+    setExtraRows(0);
+  };
+
   const handleSort = useCallback(
     (key: SortKey) => {
       if (key === sortKey) {
@@ -194,65 +319,60 @@ export function RemunerationOverview({
             : "desc",
         );
       }
+      setCurrentPage(1);
+      setExtraRows(0);
     },
     [sortKey],
   );
 
-  const filtered = useMemo(() => {
-    let result = summaries;
-
-    if (selectedYear) {
-      result = result.filter((s) => s.fiscal_year_end === Number(selectedYear));
-    }
-
-    if (selectedProvince) {
-      result = result.filter((s) => s.province === selectedProvince);
-    }
-
-    if (debouncedSearch.trim()) {
-      const query = debouncedSearch.toLowerCase();
-      result = result.filter(
-        (s) =>
-          s.band_name.toLowerCase().includes(query) ||
-          (s.chief_name && s.chief_name.toLowerCase().includes(query)),
-      );
-    }
-
-    const sorted = [...result].sort((a, b) => {
-      const aVal = getSortValue(a, sortKey);
-      const bVal = getSortValue(b, sortKey);
-      let cmp: number;
-      if (typeof aVal === "string" && typeof bVal === "string") {
-        cmp = aVal.localeCompare(bVal);
-      } else {
-        cmp = (aVal as number) - (bVal as number);
-      }
-      return sortDirection === "asc" ? cmp : -cmp;
+  const handlePageChange = (nextPage: number) => {
+    setCurrentPage(nextPage);
+    setExtraRows(0);
+    resultsTopRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
     });
+  };
 
-    return sorted;
-  }, [
-    summaries,
-    selectedYear,
-    selectedProvince,
-    debouncedSearch,
-    sortKey,
-    sortDirection,
-  ]);
-
-  // Paginated results - only render what's visible
-  const visibleResults = useMemo(
-    () => filtered.slice(0, visibleCount),
-    [filtered, visibleCount],
+  const filtered = useMemo(
+    () =>
+      filterAndSortRemunerationSummaries(summaries, {
+        searchQuery: debouncedSearch,
+        selectedProvince,
+        selectedYear,
+        sortKey,
+        sortDirection,
+      }),
+    [
+      summaries,
+      selectedYear,
+      selectedProvince,
+      debouncedSearch,
+      sortKey,
+      sortDirection,
+    ],
   );
 
-  const hasMore = visibleCount < filtered.length;
+  // Paginated results - only render what's visible on the active page
+  const {
+    items: visibleResults,
+    currentPage: safePage,
+    totalPages,
+    startIndex,
+    endIndex,
+  } = useMemo(
+    () =>
+      paginateItems(filtered, currentPage, REMUNERATION_PAGE_SIZE, {
+        extraItems: extraRows,
+      }),
+    [filtered, currentPage, extraRows],
+  );
 
   const thClass =
     "px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:text-gray-700 select-none whitespace-nowrap";
 
   return (
-    <div>
+    <div ref={resultsTopRef}>
       {/* Filters */}
       <div className="flex flex-col md:flex-row gap-4 mb-6">
         <div className="relative w-full md:flex-1">
@@ -264,13 +384,15 @@ export function RemunerationOverview({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search First Nations or chiefs..."
+            aria-label="Search First Nations or chiefs"
             className="block w-full pl-10 pr-3 py-3 border border-gray-300 shadow-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-auburn-500 focus:border-auburn-500 text-base"
           />
         </div>
         <div className="grid grid-cols-2 gap-2 md:contents">
           <select
             value={selectedProvince}
-            onChange={(e) => setSelectedProvince(e.target.value)}
+            onChange={(e) => handleProvinceChange(e.target.value)}
+            aria-label="Filter by province"
             className="block w-full md:w-64 py-3 px-3 border border-gray-300 shadow-sm focus:outline-none focus:ring-2 focus:ring-auburn-500 focus:border-auburn-500 text-base bg-white"
           >
             <option value="">All provinces</option>
@@ -282,7 +404,8 @@ export function RemunerationOverview({
           </select>
           <select
             value={selectedYear}
-            onChange={(e) => setSelectedYear(e.target.value)}
+            onChange={(e) => handleYearChange(e.target.value)}
+            aria-label="Filter by year"
             className="block w-full md:w-48 py-3 px-3 border border-gray-300 shadow-sm focus:outline-none focus:ring-2 focus:ring-auburn-500 focus:border-auburn-500 text-base bg-white"
           >
             <option value="">All years</option>
@@ -317,187 +440,209 @@ export function RemunerationOverview({
         </div>
       ) : (
         <>
-          {/* Mobile Card View */}
-          <div className="md:hidden flex flex-col gap-3">
-            {visibleResults.map((band) => (
-              <BandCard
-                key={`${band.bcid}-${band.fiscal_year_end}`}
-                band={band}
-                lang={lang}
-              />
-            ))}
-          </div>
+          <RowIconSprite
+            chevronRightId={iconIds.chevronRightId}
+            fileTextId={iconIds.fileTextId}
+          />
 
-          {/* Desktop Table View */}
-          <div className="hidden md:flex relative w-screen -ml-[50vw] left-1/2 right-1/2 overflow-auto border-y border-gray-200 justify-center">
-            <table className="divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th
-                    scope="col"
-                    className={`${thClass} text-left`}
-                    onClick={() => handleSort("band_name")}
-                  >
-                    <Trans>First Nation</Trans>
-                    <SortIcon
-                      columnKey="band_name"
-                      activeKey={sortKey}
-                      direction={sortDirection}
+          {isMobile ? (
+            /* Mobile Card View (mounted only on < md viewports after hydration) */
+            <div className="flex flex-col gap-3">
+              {visibleResults.map((band) => (
+                <BandCard
+                  key={`${band.bcid}-${band.fiscal_year_end}`}
+                  band={band}
+                  lang={lang}
+                  iconIds={iconIds}
+                />
+              ))}
+            </div>
+          ) : (
+            /* Desktop Table View (SSR default + >= md viewports; horizontally scrollable if viewed pre-hydration) */
+            <div className="flex relative w-screen -ml-[50vw] left-1/2 right-1/2 overflow-auto border-y border-gray-200">
+              <table className="divide-y divide-gray-200 mx-auto shrink-0">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th
+                      scope="col"
+                      className={`${thClass} text-left`}
+                      onClick={() => handleSort("band_name")}
+                    >
+                      <Trans>First Nation</Trans>
+                      <SortIcon
+                        columnKey="band_name"
+                        activeKey={sortKey}
+                        direction={sortDirection}
+                      />
+                    </th>
+                    <th
+                      scope="col"
+                      className={`${thClass} text-left`}
+                      onClick={() => handleSort("province")}
+                    >
+                      <Trans>Prov.</Trans>
+                      <SortIcon
+                        columnKey="province"
+                        activeKey={sortKey}
+                        direction={sortDirection}
+                      />
+                    </th>
+                    <th
+                      scope="col"
+                      className={`${thClass} text-right`}
+                      onClick={() => handleSort("fiscal_year_end")}
+                    >
+                      <Trans>Year</Trans>
+                      <SortIcon
+                        columnKey="fiscal_year_end"
+                        activeKey={sortKey}
+                        direction={sortDirection}
+                      />
+                    </th>
+                    <th
+                      scope="col"
+                      className={`${thClass} text-right`}
+                      onClick={() => handleSort("pop_total")}
+                    >
+                      <Trans>Total Pop.</Trans>
+                      <SortIcon
+                        columnKey="pop_total"
+                        activeKey={sortKey}
+                        direction={sortDirection}
+                      />
+                    </th>
+                    <th
+                      scope="col"
+                      className={`${thClass} text-right`}
+                      onClick={() => handleSort("pop_on_reserve_total")}
+                    >
+                      <Trans>On-Reserve Pop.</Trans>
+                      <SortIcon
+                        columnKey="pop_on_reserve_total"
+                        activeKey={sortKey}
+                        direction={sortDirection}
+                      />
+                    </th>
+                    <th
+                      scope="col"
+                      className={`${thClass} text-left`}
+                      onClick={() => handleSort("chief_name")}
+                    >
+                      <Trans>Chief</Trans>
+                      <SortIcon
+                        columnKey="chief_name"
+                        activeKey={sortKey}
+                        direction={sortDirection}
+                      />
+                    </th>
+                    <th
+                      scope="col"
+                      className={`${thClass} text-right`}
+                      onClick={() => handleSort("officials_count")}
+                    >
+                      <Trans>Officials</Trans>
+                      <SortIcon
+                        columnKey="officials_count"
+                        activeKey={sortKey}
+                        direction={sortDirection}
+                      />
+                    </th>
+                    <th
+                      scope="col"
+                      className={`${thClass} text-right`}
+                      onClick={() => handleSort("total_compensation")}
+                    >
+                      <Trans>Compensation</Trans>
+                      <SortIcon
+                        columnKey="total_compensation"
+                        activeKey={sortKey}
+                        direction={sortDirection}
+                      />
+                    </th>
+                    <th
+                      scope="col"
+                      className={`${thClass} text-right`}
+                      onClick={() => handleSort("total_expenses")}
+                    >
+                      <Trans>Expenses</Trans>
+                      <SortIcon
+                        columnKey="total_expenses"
+                        activeKey={sortKey}
+                        direction={sortDirection}
+                      />
+                    </th>
+                    <th
+                      scope="col"
+                      className={`${thClass} text-right`}
+                      onClick={() => handleSort("total_remuneration")}
+                    >
+                      <Trans>Total Remuneration</Trans>
+                      <SortIcon
+                        columnKey="total_remuneration"
+                        activeKey={sortKey}
+                        direction={sortDirection}
+                      />
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider text-center whitespace-nowrap"
+                    >
+                      <Trans>Source</Trans>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {visibleResults.map((band) => (
+                    <ExpandableRow
+                      key={`${band.bcid}-${band.fiscal_year_end}`}
+                      band={band}
+                      lang={lang}
+                      iconIds={iconIds}
                     />
-                  </th>
-                  <th
-                    scope="col"
-                    className={`${thClass} text-left`}
-                    onClick={() => handleSort("province")}
-                  >
-                    <Trans>Prov.</Trans>
-                    <SortIcon
-                      columnKey="province"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                    />
-                  </th>
-                  <th
-                    scope="col"
-                    className={`${thClass} text-right`}
-                    onClick={() => handleSort("fiscal_year_end")}
-                  >
-                    <Trans>Year</Trans>
-                    <SortIcon
-                      columnKey="fiscal_year_end"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                    />
-                  </th>
-                  <th
-                    scope="col"
-                    className={`${thClass} text-right`}
-                    onClick={() => handleSort("pop_total")}
-                  >
-                    <Trans>Total Pop.</Trans>
-                    <SortIcon
-                      columnKey="pop_total"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                    />
-                  </th>
-                  <th
-                    scope="col"
-                    className={`${thClass} text-right`}
-                    onClick={() => handleSort("pop_on_reserve_total")}
-                  >
-                    <Trans>On-Reserve Pop.</Trans>
-                    <SortIcon
-                      columnKey="pop_on_reserve_total"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                    />
-                  </th>
-                  <th
-                    scope="col"
-                    className={`${thClass} text-left`}
-                    onClick={() => handleSort("chief_name")}
-                  >
-                    <Trans>Chief</Trans>
-                    <SortIcon
-                      columnKey="chief_name"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                    />
-                  </th>
-                  <th
-                    scope="col"
-                    className={`${thClass} text-right`}
-                    onClick={() => handleSort("officials_count")}
-                  >
-                    <Trans>Officials</Trans>
-                    <SortIcon
-                      columnKey="officials_count"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                    />
-                  </th>
-                  <th
-                    scope="col"
-                    className={`${thClass} text-right`}
-                    onClick={() => handleSort("total_compensation")}
-                  >
-                    <Trans>Compensation</Trans>
-                    <SortIcon
-                      columnKey="total_compensation"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                    />
-                  </th>
-                  <th
-                    scope="col"
-                    className={`${thClass} text-right`}
-                    onClick={() => handleSort("total_expenses")}
-                  >
-                    <Trans>Expenses</Trans>
-                    <SortIcon
-                      columnKey="total_expenses"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                    />
-                  </th>
-                  <th
-                    scope="col"
-                    className={`${thClass} text-right`}
-                    onClick={() => handleSort("total_remuneration")}
-                  >
-                    <Trans>Total Remuneration</Trans>
-                    <SortIcon
-                      columnKey="total_remuneration"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                    />
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider text-center whitespace-nowrap"
-                  >
-                    <Trans>Source</Trans>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {visibleResults.map((band) => (
-                  <ExpandableRow
-                    key={`${band.bcid}-${band.fiscal_year_end}`}
-                    band={band}
-                    lang={lang}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Show more button */}
-          {hasMore && (
-            <div className="flex justify-center mt-6">
-              <button
-                onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-                className="px-6 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded transition-colors"
-              >
-                <Trans>
-                  Show more ({filtered.length - visibleCount} remaining)
-                </Trans>
-              </button>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
+
+          <PaginationControls
+            currentPage={safePage}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            startIndex={startIndex}
+            endIndex={endIndex}
+            pageSize={REMUNERATION_PAGE_SIZE}
+            onPageChange={handlePageChange}
+            extraAction={
+              filtered.length - endIndex > 0 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExtraRows((prev) => prev + REMUNERATION_PAGE_SIZE)
+                  }
+                  className="px-4 py-1.5 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium border border-gray-300 transition-colors"
+                >
+                  <Trans>
+                    Show more ({filtered.length - endIndex} remaining)
+                  </Trans>
+                </button>
+              ) : null
+            }
+          />
         </>
       )}
     </div>
   );
 }
 
-const BandCard = memo(function BandCard({
+export const BandCard = memo(function BandCard({
   band,
   lang,
+  iconIds,
 }: {
   band: BandRemunerationSummary;
   lang: string;
+  iconIds?: RowIconIds;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [entries, setEntries] = useState<RemunerationEntryRow[] | null>(null);
@@ -597,14 +742,20 @@ const BandCard = memo(function BandCard({
             rel="noopener noreferrer"
             className="text-sm text-auburn-700 hover:text-auburn-900 flex items-center gap-1"
           >
-            <FileText className="w-4 h-4" />
+            {iconIds && (
+              <svg className="w-4 h-4" aria-hidden="true">
+                <use href={`#${iconIds.fileTextId}`} />
+              </svg>
+            )}
             <Trans>Source PDF</Trans>
           </a>
         )}
       </div>
 
       <button
+        type="button"
         onClick={handleExpand}
+        aria-expanded={expanded}
         className="mt-3 text-sm text-auburn-700 hover:text-auburn-900 flex items-center gap-1"
       >
         {expanded ? (
@@ -614,7 +765,11 @@ const BandCard = memo(function BandCard({
           </>
         ) : (
           <>
-            <ChevronRight className="w-4 h-4" />
+            {iconIds && (
+              <svg className="w-4 h-4" aria-hidden="true">
+                <use href={`#${iconIds.chevronRightId}`} />
+              </svg>
+            )}
             <Trans>Show individual entries</Trans>
           </>
         )}
@@ -670,12 +825,14 @@ const BandCard = memo(function BandCard({
   );
 });
 
-const ExpandableRow = memo(function ExpandableRow({
+export const ExpandableRow = memo(function ExpandableRow({
   band,
   lang,
+  iconIds,
 }: {
   band: BandRemunerationSummary;
   lang: string;
+  iconIds: RowIconIds;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [entries, setEntries] = useState<RemunerationEntryRow[] | null>(null);
@@ -719,7 +876,12 @@ const ExpandableRow = memo(function ExpandableRow({
             {expanded ? (
               <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
             ) : (
-              <ChevronRight className="w-4 h-4 text-gray-400 flex-shrink-0" />
+              <svg
+                className="w-4 h-4 text-gray-400 flex-shrink-0"
+                aria-hidden="true"
+              >
+                <use href={`#${iconIds.chevronRightId}`} />
+              </svg>
             )}
             <Link
               href={`/${lang}/first-nations/${band.bcid}`}
@@ -764,8 +926,11 @@ const ExpandableRow = memo(function ExpandableRow({
               className="inline-flex items-center text-auburn-700 hover:text-auburn-900"
               onClick={(e) => e.stopPropagation()}
               title="View source PDF"
+              aria-label="View source PDF"
             >
-              <FileText className="w-4 h-4" />
+              <svg className="w-4 h-4" aria-hidden="true">
+                <use href={`#${iconIds.fileTextId}`} />
+              </svg>
             </a>
           ) : (
             <span className="text-gray-300">-</span>

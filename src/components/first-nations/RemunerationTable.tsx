@@ -7,16 +7,18 @@ interface RemunerationTableProps {
   data: Remuneration;
 }
 
+const CURRENCY_FORMATTER = new Intl.NumberFormat("en-CA", {
+  style: "currency",
+  currency: "CAD",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
 function formatCurrency(value: number | undefined | null): string {
   if (value === undefined || value === null) {
     return "-";
   }
-  return new Intl.NumberFormat("en-CA", {
-    style: "currency",
-    currency: "CAD",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(value);
+  return CURRENCY_FORMATTER.format(value);
 }
 
 function calculateRowTotal(entry: RemunerationEntry): number {
@@ -86,14 +88,19 @@ export function RemunerationTable({ data }: RemunerationTableProps) {
   // Check if data has a total column
   const hasTotalColumn = columnKeys.includes("total");
 
-  // Helper to get column header
+  // Precompute column header map to avoid repeated lookups per section
+  const columnHeaderMap = new Map(
+    data.columns.map((col) => [
+      col.normalized_key,
+      col.header.replace(/\s*\(\d+\)\s*$/, ""),
+    ]),
+  );
+
   const getColumnHeader = (key: string): string => {
-    const col = data.columns.find((c) => c.normalized_key === key);
-    if (col) {
-      // Remove footnote references like (2), (3) from headers
-      return col.header.replace(/\s*\(\d+\)\s*$/, "");
+    const header = columnHeaderMap.get(key);
+    if (header !== undefined) {
+      return header;
     }
-    // Fallback: capitalize first letter
     return key.charAt(0).toUpperCase() + key.slice(1);
   };
 
