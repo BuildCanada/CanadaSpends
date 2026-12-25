@@ -12,10 +12,13 @@ This repository contains cleaned tabular data and JSON files needed to drive the
 
 Based on the 2024 Consolidated Financial Statements:
 
-- **Total Revenue:** $4,801,922 thousand (~$4.80 billion)
-- **Total Expenses:** $3,819,822 thousand (~$3.82 billion)
-- **Annual Surplus:** ~$982 million
-- **Net Debt:** $4,368,432 thousand (~$4.37 billion)
+- **Net Consolidated Revenue (Statement of Operations, p. 64):** $4,801,922 thousand (~$4.80 billion)
+- **City Operating Expenses (Statement of Operations, p. 64):** $3,819,822 thousand (~$3.82 billion)
+- **Pass-Through Tax Requisitions (Note 20, p. 99):** $533,712 thousand (~$534 million: $529,120 thousand provincial education tax + $4,592 thousand Business Improvement Areas)
+- **Gross Revenue Presented in Sankey:** $5,335,634 thousand (~$5.34 billion = $4,801,922 thousand + $533,712 thousand)
+- **Total Spending & Partner Transfers Presented in Sankey / `summary.json`:** $4,353,534 thousand (~$4.35 billion = $3,819,822 thousand + $533,712 thousand)
+- **Annual Surplus:** $982,100 thousand (~$982 million; identical under net and grossed-up views)
+- **Net Debt (Long-Term Debt, p. 63):** $4,368,432 thousand (~$4.37 billion)
 - **Total Debt:** $4,795,980 thousand (~$4.80 billion)
 - **Debt Interest:** $162,024 thousand (~$162 million)
 - **Employees:** 16,064
@@ -41,14 +44,14 @@ Based on the 2024 Consolidated Financial Statements:
 ## Units and Conventions
 
 - CSV files are in **thousands of dollars** (as reported in source documents)
-- JSON amounts in `sankey.json` are in **billions of dollars**
+- JSON amounts in both `sankey.json` and `summary.json` (including `ministries[].totalSpending` and `subcategories[].totalSpending`) are in **billions of dollars**
 - All monetary values have been normalized for consistency
 
 ## Methodology and Scope
 
-- **Primary Data Sources:** Revenue and expense data is primarily sourced from **page 64** (consolidated statement of operations) and **page 99** (net municipal taxes breakdown) of the 2024 Consolidated Financial Statements
-- **Revenue Structure:** Page 64 provides the high-level revenue categories used in the Sankey visualization; page 99 provides the detailed breakdown of "Net taxes available for municipal purposes" showing property taxes, CRL, education tax deductions, and other adjustments
-- **Expense Structure:** Page 64 breaks down expenses by department/service area (Transportation, Protective Services, Community Services, etc.). Note that page 70 presents an alternative view showing expenses by nature (salaries, materials, contracted services, interest, grants, amortization, and loss/gain on asset disposal) rather than by department—this cross-tabulation shows how each revenue source funds different expense types, but we use the department-based view (page 64) for the Sankey to maintain clarity and program-level detail
+- **Primary Data Sources:** Revenue and expense data is primarily sourced from **page 64** (PDF p. 7, Consolidated Statement of Operations), **page 99** (PDF p. 42, Note 20 — Net Taxes Available for Municipal Purposes), and **page 100** (PDF p. 43, Note 21 — Government Transfers) of the 2024 Consolidated Financial Statements
+- **Gross Tax Collection Treatment:** Rather than subtracting Note 20's $533,712 thousand in pass-through requisitions ($529,120 thousand provincial education tax and $4,592 thousand BIA levies) inside Revenue, both `sankey.json` and `summary.json` gross them up as Taxes Collected on the revenue side ($5,335,634 thousand) and **Transfers to Partners** on the spending side ($4,353,534 thousand). This keeps every Sankey flow positive while preserving the exact audited annual surplus of $982,100 thousand ($5,335,634 − $4,353,534 = $4,801,922 − $3,819,822)
+- **Expense Structure:** Page 64 breaks down City expenses across 8 service areas (Transportation, Protective Services, Community Services, Utility and Enterprise Services, General Municipal, Corporate Administration, Fleet Services, Ed Tel Endowment Fund) totaling $3,819,822 thousand, plus Note 20 Transfers to Partners ($533,712 thousand) for $4,353,534 thousand total. Note that page 70 presents an alternative view showing expenses by nature rather than by department—we use the service-area view (page 64) for program-level clarity
 - **Key Note:** EPCOR is reported as a subsidiary operation and represents utility services provided by the wholly-owned corporation
 
 ## File Structure

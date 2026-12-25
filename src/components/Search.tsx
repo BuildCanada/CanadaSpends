@@ -6,28 +6,43 @@ import {
   Pagination,
   HitsPerPage,
   useInstantSearch,
-  SortBy,
+  useInstantSearchContext,
+  useSortBy,
 } from "react-instantsearch";
-/* @ts-ignore CSS doesn't export types */
-import "./search.css"; // Make sure this path is correct
+import "./search.css";
 import TypesenseInstantSearchAdapter from "typesense-instantsearch-adapter";
-import { useMemo, useState, useCallback } from "react"; // Ensure useCallback and useState are imported
-import { Share } from "lucide-react"; // Added Download and Share icons
-import { cn } from "@/lib/utils"; // Adjust path if necessary
-import { Button } from "@/components/button"; // Adjust path if necessary
-import { H3 } from "@/components/Layout"; // Adjust path if necessary
+import { useMemo, useState, useCallback } from "react";
+import { Share, X, Linkedin, Facebook, Copy } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/button";
+import { H3 } from "@/components/Layout";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@/components/dropdown-menu"; // Import Dropdown components
-import { X, Linkedin, Facebook, Copy } from "lucide-react"; // Import specific icons
+} from "@/components/dropdown-menu";
 import { RefinementListCombobox } from "./RefinementListCombobox";
 import { DownloadResultsButton } from "./DownloadResultsButton";
 import { HitCard } from "./HitCard";
 import { ResultsTable } from "./ResultsTable";
 import { IndividualRefinementChips } from "./IndividualRefinementChips";
+import { SearchErrorBanner } from "./search/SearchErrorBanner";
+import { SearchInsightsBar } from "./search/SearchInsightsBar";
+import { hasActiveSearch } from "./search/insights";
+import {
+  TYPESENSE_RETRY_CONFIG,
+  deriveSearchErrorBannerState,
+  triggerSearchRetry,
+} from "./search/searchError";
+import {
+  MAIN_INDEX_NAME,
+  SORT_BY_WIDGET_ITEMS,
+  SORT_OPTIONS,
+  applySortToIndexUiState,
+  createSearchStateMapping,
+  indexNameToSortOption,
+} from "./search/sortState";
 import {
   Select,
   SelectContent,
@@ -35,7 +50,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/select";
-import { useRouter } from "next/navigation";
 
 // Define adapter, client, and index name outside components and export needed constants
 const typesenseAdapter = new TypesenseInstantSearchAdapter({
@@ -44,7 +58,7 @@ const typesenseAdapter = new TypesenseInstantSearchAdapter({
     nodes: [
       { host: "search.canadasbuilding.com", port: 443, protocol: "https" },
     ],
-    cacheSearchResultsForSeconds: 120,
+    ...TYPESENSE_RETRY_CONFIG,
   },
   additionalSearchParameters: {
     query_by: "recipient,program,description",
@@ -52,56 +66,81 @@ const typesenseAdapter = new TypesenseInstantSearchAdapter({
   },
 });
 export const searchClient = typesenseAdapter.searchClient;
-export const mainIndexName = "records";
+export const mainIndexName = MAIN_INDEX_NAME;
 
 // --- SearchControls Component ---
 function SearchControls() {
-  const { results, indexUiState, setIndexUiState } = useInstantSearch();
+  const {
+    results,
+    uiState,
+    indexUiState,
+    setIndexUiState,
+    status,
+    error,
+    refresh,
+  } = useInstantSearch({ catchError: true });
+  const searchInstance = useInstantSearchContext();
+  const { currentRefinement: currentSortRefinement } = useSortBy({
+    items: SORT_BY_WIDGET_ITEMS,
+  });
 
-  const hasFilters = useMemo(() => {
-    const refinements = indexUiState.refinementList || {};
-    const range = indexUiState.range || {};
-    const toggle = indexUiState.toggle || {};
-    return (
-      Object.values(refinements).some((list) => list?.length > 0) ||
-      Object.keys(range).length > 0 ||
-      Object.keys(toggle).length > 0
-    );
-  }, [indexUiState]);
+  const isSearchActive = useMemo(
+    () => hasActiveSearch(indexUiState),
+    [indexUiState],
+  );
+
+  const errorState = useMemo(
+    () => deriveSearchErrorBannerState(status, error),
+    [status, error],
+  );
+
+  const handleRetry = useCallback(() => {
+    triggerSearchRetry(errorState.isRetrying, refresh);
+  }, [errorState.isRetrying, refresh]);
 
   const totalHits = results?.nbHits ?? 0;
+  const isLoading = status === "loading" || status === "stalled";
 
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const [copyStatus, setCopyStatus] = useState("Copy Link");
-  const router = useRouter();
 
-  const getCurrentUrl = () => window.location.href;
-
-  const shareOnPlatform = (platform: "x" | "facebook" | "linkedin") => {
-    const url = getCurrentUrl();
-    let shareUrl = "";
-    const text = encodeURIComponent(
-      "Check out these Canadian government spending results:",
-    );
-
-    switch (platform) {
-      case "x":
-        shareUrl = `https://twitter.com/intent/tweet?url=${encodeURIComponent(url)}&text=${text}`;
-        break;
-      case "facebook":
-        shareUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
-        break;
-      case "linkedin":
-        shareUrl = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`;
-        break;
+  const getCurrentUrl = useCallback(() => {
+    try {
+      const liveUrl = searchInstance.createURL(uiState);
+      if (liveUrl && liveUrl !== "#") {
+        return liveUrl;
+      }
+    } catch {
+      // Fall back to window.location.href if InstantSearch has not started yet.
     }
-    if (shareUrl) {
-      console.log(`Attempting to open share URL for ${platform}:`, shareUrl);
-      window.open(shareUrl, "_blank", "noopener,noreferrer");
-    } else {
-      console.error(`Could not generate share URL for platform: ${platform}`);
-    }
-  };
+    return window.location.href;
+  }, [searchInstance, uiState]);
+
+  const shareOnPlatform = useCallback(
+    (platform: "x" | "facebook" | "linkedin") => {
+      const url = getCurrentUrl();
+      let shareUrl = "";
+      const text = encodeURIComponent(
+        "Check out these Canadian government spending results:",
+      );
+
+      switch (platform) {
+        case "x":
+          shareUrl = `https://twitter.com/intent/tweet?url=${encodeURIComponent(url)}&text=${text}`;
+          break;
+        case "facebook":
+          shareUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
+          break;
+        case "linkedin":
+          shareUrl = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`;
+          break;
+      }
+      if (shareUrl) {
+        window.open(shareUrl, "_blank", "noopener,noreferrer");
+      }
+    },
+    [getCurrentUrl],
+  );
 
   const handleCopyLink = useCallback(() => {
     const url = getCurrentUrl();
@@ -110,15 +149,13 @@ function SearchControls() {
         .writeText(url)
         .then(() => {
           setCopyStatus("Copied!");
-          setTimeout(() => setCopyStatus("Copy Link"), 2000); // Reset after 2 seconds
+          setTimeout(() => setCopyStatus("Copy Link"), 2000);
         })
-        .catch((err) => {
-          console.error("Failed to copy link: ", err);
+        .catch(() => {
           setCopyStatus("Error");
           setTimeout(() => setCopyStatus("Copy Link"), 2000);
         });
     } else {
-      // Fallback for older browsers or insecure contexts
       try {
         const textArea = document.createElement("textarea");
         textArea.value = url;
@@ -129,68 +166,26 @@ function SearchControls() {
         document.body.removeChild(textArea);
         setCopyStatus("Copied!");
         setTimeout(() => setCopyStatus("Copy Link"), 2000);
-      } catch (err) {
-        console.error("Fallback copy failed: ", err);
+      } catch {
         setCopyStatus("Error copying");
         setTimeout(() => setCopyStatus("Copy Link"), 2000);
       }
     }
-  }, []);
+  }, [getCurrentUrl]);
 
-  // --- Sort Handler for Custom Select ---
   const handleSortChange = useCallback(
     (value: string) => {
-      let instantSearchSortByValue: string | undefined;
-      switch (value) {
-        case "amount_desc":
-          instantSearchSortByValue = `${mainIndexName}/sort/amount:desc`;
-          break;
-        case "amount_asc":
-          instantSearchSortByValue = `${mainIndexName}/sort/amount:asc`;
-          break;
-        case "relevance":
-        default:
-          instantSearchSortByValue = mainIndexName;
-          break;
-      }
-      console.log(
-        `[handleSortChange] Select value: ${value}, Setting IS state sortBy: ${instantSearchSortByValue}`,
+      setIndexUiState((prevUiState) =>
+        applySortToIndexUiState(prevUiState, value),
       );
-
-      setIndexUiState((prevUiState) => ({
-        ...prevUiState,
-        page: 0,
-        sortBy: instantSearchSortByValue,
-      }));
-
-      setTimeout(() => {
-        const url = new URL(window.location.href);
-        const urlParamValue = value === "relevance" ? undefined : value;
-        if (urlParamValue) {
-          url.searchParams.set("sort_by", urlParamValue);
-        } else {
-          url.searchParams.delete("sort_by");
-        }
-        console.log(
-          `[handleSortChange] Pushing URL: ${url.pathname}${url.search}`,
-        );
-        router.push(url.pathname + url.search, { scroll: false });
-      }, 50);
     },
-    [setIndexUiState, router],
+    [setIndexUiState],
   );
 
-  // --- Derive Value for Custom Select from IS State ---
-  const currentSortValueForSelect = useMemo(() => {
-    const currentSortByState = indexUiState.sortBy;
-    if (currentSortByState === `${mainIndexName}/sort/amount:desc`) {
-      return "amount_desc";
-    } else if (currentSortByState === `${mainIndexName}/sort/amount:asc`) {
-      return "amount_asc";
-    } else {
-      return "relevance";
-    }
-  }, [indexUiState.sortBy]);
+  const currentSortValueForSelect = useMemo(
+    () => indexNameToSortOption(currentSortRefinement || indexUiState.sortBy),
+    [currentSortRefinement, indexUiState.sortBy],
+  );
 
   return (
     <>
@@ -206,9 +201,8 @@ function SearchControls() {
           }}
         />
       </div>
-      <div className="w-full px-4 mt-2 pb-2 border-b border-charcoal">
+      <div className="w-full px-4 mt-2 pb-2 border-b border-charcoal-300">
         <div className="flex flex-wrap gap-2">
-          {/* Your RefinementListCombobox instances */}
           <RefinementListCombobox
             attribute="payer"
             placeholder="Department"
@@ -258,19 +252,25 @@ function SearchControls() {
 
       <div className="px-4">
         <div className="flex flex-col gap-2 mt-4">
-          {indexUiState.query || hasFilters ? (
+          <SearchErrorBanner
+            status={status}
+            error={error}
+            onRetry={handleRetry}
+            className="mb-2"
+          />
+
+          {isSearchActive ? (
             <>
               {/* --- Results Header Area --- */}
-              <div className="flex flex-wrap justify-between items-center mb-4 gap-y-2 border-b pb-4">
-                {/* Left Side: Results Count */}
+              <div className="flex flex-wrap justify-between items-center mb-4 gap-y-2 border-b border-charcoal-200 pb-4">
                 <div className="flex items-center h-9">
                   <span className="text-lg font-semibold">
-                    Results ({totalHits.toLocaleString()})
+                    {errorState.isVisible
+                      ? "Results"
+                      : `Results (${totalHits.toLocaleString("en-CA")})`}
                   </span>
                 </div>
-                {/* Right Side: Actions */}
                 <div className="flex items-center gap-2 flex-wrap">
-                  {/* Use Custom Shadcn Select for Sort By */}
                   <div className="flex items-center mr-2">
                     <span className="text-sm text-foreground mr-2 shrink-0">
                       Order By:
@@ -283,21 +283,19 @@ function SearchControls() {
                         <SelectValue placeholder="Relevance" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="relevance">Relevance</SelectItem>
-                        <SelectItem value="amount_desc">
-                          Amount (High to Low)
-                        </SelectItem>
-                        <SelectItem value="amount_asc">
-                          Amount (Low to High)
-                        </SelectItem>
+                        {SORT_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
 
-                  {/* Download Button */}
-                  {totalHits > 0 && <DownloadResultsButton />}
+                  {!errorState.isVisible && totalHits > 0 && (
+                    <DownloadResultsButton />
+                  )}
 
-                  {/* Share Dropdown */}
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="outline" size="sm" className="h-9">
@@ -328,15 +326,16 @@ function SearchControls() {
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  {/* Separator */}
-                  <div className="border-l pl-2 ml-2 h-6 hidden sm:block"></div>
-                  {/* View Toggle with fixed styling */}
+
+                  <div className="border-l border-charcoal-200 pl-2 ml-2 h-6 hidden sm:block"></div>
+
                   <div className="flex rounded-md overflow-hidden border border-foreground">
                     <Button
                       variant={viewMode === "table" ? "secondary" : "ghost"}
                       className={cn(
                         "h-9 rounded-none",
-                        viewMode === "table" && "bg-charcoal/30 text-charcoal",
+                        viewMode === "table" &&
+                          "bg-charcoal-200 text-charcoal-1000",
                       )}
                       size="sm"
                       onClick={() => setViewMode("table")}
@@ -348,7 +347,7 @@ function SearchControls() {
                       className={cn(
                         "h-9 rounded-none",
                         viewMode === "cards" &&
-                          "bg-foreground/30 text-foreground",
+                          "bg-charcoal-200 text-charcoal-1000",
                       )}
                       size="sm"
                       onClick={() => setViewMode("cards")}
@@ -360,28 +359,29 @@ function SearchControls() {
               </div>
               {/* --- End Results Header Area --- */}
 
-              {totalHits === 0 && hasFilters && (
+              {!errorState.isVisible && <SearchInsightsBar />}
+
+              {!errorState.isVisible && !isLoading && totalHits === 0 && (
                 <div className="text-center my-8 text-foreground">
-                  <p>No results found matching your current filters.</p>
+                  <p>No results found matching your search.</p>
                 </div>
               )}
 
-              {/* --- Conditional View Rendering --- */}
-              {viewMode === "table" ? (
-                <ResultsTable />
-              ) : (
-                <Hits hitComponent={HitCard} />
-              )}
-              {/* --- End Conditional View --- */}
+              {!errorState.isVisible &&
+                (viewMode === "table" ? (
+                  <ResultsTable />
+                ) : (
+                  <Hits hitComponent={HitCard} />
+                ))}
 
-              {totalHits > 0 && (
+              {!errorState.isVisible && totalHits > 0 && (
                 <div className="flex justify-center items-center gap-4 mt-6">
                   <Pagination
                     classNames={{
                       root: "flex list-none p-0",
                       list: "flex list-none p-0 items-center",
                       item: "mx-1",
-                      link: "block px-3 py-1 border border-charcoal rounded-md hover:bg-linen text-charcoal",
+                      link: "block px-3 py-1 border border-charcoal-300 rounded-md hover:bg-linen-200 text-charcoal-1000",
                       selectedItem: "bg-primary text-background border-primary",
                       disabledItem: "opacity-50 cursor-not-allowed",
                       previousPageItem: "mr-2",
@@ -398,14 +398,13 @@ function SearchControls() {
                     classNames={{
                       root: "flex items-center",
                       select:
-                        "h-9 px-3 py-1 border border-charcoal rounded-md bg-background text-charcoal text-sm cursor-pointer hover:bg-linen",
+                        "h-9 px-3 py-1 border border-charcoal-300 rounded-md bg-background text-charcoal-1000 text-sm cursor-pointer hover:bg-linen-200",
                     }}
                   />
                 </div>
               )}
             </>
           ) : (
-            // Initial state message (Your existing code)
             <div className="flex justify-center text-center mt-8">
               <H3>
                 Not sure where to start? Try searching for:
@@ -414,11 +413,11 @@ function SearchControls() {
                   className="underline link"
                   href="?records%5Bquery%5D=Management%20Consulting&records%5BrefinementList%5D%5Bfiscal_year%5D%5B0%5D=2024-2025&records%5BrefinementList%5D%5Bfiscal_year%5D%5B1%5D=2020-2021&records%5BrefinementList%5D%5Bfiscal_year%5D%5B2%5D=2023-2024&records%5BrefinementList%5D%5Bfiscal_year%5D%5B3%5D=2021-2022&records%5BrefinementList%5D%5Bfiscal_year%5D%5B4%5D=2022-2023"
                 >
-                  'Management Consulting' since 2020
+                  &lsquo;Management Consulting&rsquo; since 2020
                 </a>{" "}
                 or{" "}
                 <a href="?records%5Bquery%5D=Wine" className="underline link">
-                  'Wine'
+                  &lsquo;Wine&rsquo;
                 </a>
               </H3>
             </div>
@@ -431,32 +430,22 @@ function SearchControls() {
 
 // --- Main Search Component ---
 export default function Search() {
-  // Define items for the *hidden* SortBy widget
-  const sortItems = [
-    { label: "Relevance", value: mainIndexName }, // Maps to 'relevance' in custom select
-    {
-      label: "Amount (High to Low)",
-      value: `${mainIndexName}/sort/amount:desc`,
-    }, // Maps to 'amount_desc'
-    {
-      label: "Amount (Low to High)",
-      value: `${mainIndexName}/sort/amount:asc`,
-    }, // Maps to 'amount_asc'
-  ];
+  const routing = useMemo(
+    () => ({
+      stateMapping: createSearchStateMapping(MAIN_INDEX_NAME),
+    }),
+    [],
+  );
 
   return (
     <InstantSearch
       searchClient={searchClient}
       indexName={mainIndexName}
-      routing={true}
+      routing={routing}
       future={{
         preserveSharedStateOnUnmount: true,
       }}
     >
-      {/* Re-add hidden SortBy for state consistency */}
-      <div style={{ display: "none" }}>
-        <SortBy items={sortItems} />
-      </div>
       <SearchControls />
     </InstantSearch>
   );
