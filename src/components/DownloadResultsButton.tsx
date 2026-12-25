@@ -7,14 +7,33 @@ import { Download } from "lucide-react";
 import { SearchResult } from "../types/search";
 import { convertResultsToCsv } from "../utils/csvUtils";
 import { toast } from "sonner";
-
-// REMOVE Comment block discussing import strategies
-// import { searchClient, mainIndexName } from './Search'; // Defined and exported in Search.tsx
-// Assuming these are correctly exported from where they are defined
-import { searchClient, mainIndexName } from "./Search";
+import { searchClient } from "./Search";
+import { resolveDownloadIndexName } from "./search/sortState";
+import { classifySearchError } from "./search/searchError";
 
 const MAX_DOWNLOAD_ROWS = 1000;
 const BATCH_SIZE = 250;
+
+interface SearchBatchRequest {
+  indexName: string;
+  params: {
+    query: string;
+    hitsPerPage: number;
+    page: number;
+    facetFilters: Array<string | string[]>;
+    facets: string[];
+  };
+}
+
+interface SearchBatchResponse {
+  results?: Array<{
+    hits?: SearchResult[];
+  }>;
+}
+
+interface BatchSearchClient {
+  search: (requests: SearchBatchRequest[]) => Promise<SearchBatchResponse>;
+}
 
 // --- DownloadResultsButton Component ---
 export function DownloadResultsButton() {
@@ -30,10 +49,9 @@ export function DownloadResultsButton() {
   const handleDownload = useCallback(async () => {
     if (totalHits > MAX_DOWNLOAD_ROWS) {
       toast.warning(
-        `Downloads limited to ${MAX_DOWNLOAD_ROWS.toLocaleString()} results.`,
+        `Downloads are limited to ${MAX_DOWNLOAD_ROWS.toLocaleString("en-CA")} results.`,
         {
-          description:
-            "Please apply additional filters to reduce the result set.",
+          description: "Apply filters to narrow the result set.",
         },
       );
       return;
@@ -47,18 +65,7 @@ export function DownloadResultsButton() {
 
     try {
       const currentQuery = indexUiState.query ?? "";
-      let currentSortBy = indexUiState.sortBy;
-
-      // Handle InstantSearch sortBy format (e.g., "indexName/sort/field:order")
-      if (currentSortBy?.includes("/")) {
-        currentSortBy = currentSortBy.split("/sort/")[1];
-      } else if (
-        currentSortBy === mainIndexName ||
-        currentSortBy === "relevance"
-      ) {
-        // Treat index name or 'relevance' as no specific sort for the API call
-        currentSortBy = undefined;
-      }
+      const downloadIndexName = resolveDownloadIndexName(indexUiState.sortBy);
 
       const facetFilters: Array<string | string[]> = [];
       const refinementList = indexUiState.refinementList || {};
@@ -73,78 +80,63 @@ export function DownloadResultsButton() {
         }
       });
 
-      // --- Pagination Loop ---
+      const batchSearchClient = searchClient as unknown as BatchSearchClient;
+
       while (allDownloadedHits.length < hitsToFetchTotal) {
         const pageToFetch = currentPage;
-        setDownloadedCount(allDownloadedHits.length); // Update count for UI feedback
+        setDownloadedCount(allDownloadedHits.length);
 
         const searchParams = {
           query: currentQuery,
           hitsPerPage: BATCH_SIZE,
           page: pageToFetch,
-          facetFilters: facetFilters,
-          facets: ["*"], // Keep fetching facets for consistency? Or omit?
-          sort_by: currentSortBy,
-          query_by: "recipient,program,description", // Match main search query_by
-          query_by_weights: "4,2,1",
+          facetFilters,
+          facets: [] as string[],
         };
 
-        const searchResponse: any = await searchClient.search([
-          { indexName: mainIndexName, params: searchParams },
+        const searchResponse = await batchSearchClient.search([
+          { indexName: downloadIndexName, params: searchParams },
         ]);
-        const hitsFromPage =
-          (searchResponse.results?.[0]?.hits as SearchResult[]) ?? [];
+        const hitsFromPage = searchResponse.results?.[0]?.hits ?? [];
 
         if (hitsFromPage.length === 0) {
-          // REMOVE informational log: console.log(`No more hits found on page ${pageToFetch}. Stopping fetch loop.`);
           break;
         }
 
         allDownloadedHits = allDownloadedHits.concat(hitsFromPage);
         currentPage++;
 
-        // Safety break
         if (currentPage > MAX_DOWNLOAD_ROWS / BATCH_SIZE + 2) {
-          console.warn(
-            "Pagination loop ran unexpectedly long, breaking for safety.",
-          );
           break;
         }
       }
-      // --- End Pagination Loop ---
 
       setDownloadedCount(allDownloadedHits.length);
 
       if (allDownloadedHits.length === 0) {
-        console.warn("No hits found in the search response for download.");
-        setIsDownloading(false);
         return;
       }
 
       const csvData = convertResultsToCsv(allDownloadedHits);
       if (!csvData) {
-        console.warn("CSV data is empty after converting hits.");
-        setIsDownloading(false);
         return;
-      } else {
-        // Trigger download
-        const blob = new Blob([csvData], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.setAttribute("href", url);
-        const date = new Date().toISOString().split("T")[0];
-        link.setAttribute("download", `search-results-${date}.csv`);
-        link.style.visibility = "hidden";
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
       }
+
+      const blob = new Blob([csvData], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      const date = new Date().toISOString().split("T")[0];
+      link.setAttribute("download", `search-results-${date}.csv`);
+      link.style.visibility = "hidden";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
     } catch (error) {
-      console.error("Error during paginated download:", error);
-      toast.error("Download Failed", {
-        description:
-          "An error occurred during download. Please check the console for details.",
+      const classified = classifySearchError(error);
+      toast.error("Download failed", {
+        description: classified.message,
       });
     } finally {
       setIsDownloading(false);
